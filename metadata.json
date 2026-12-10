@@ -1,0 +1,6 @@
+{
+  "name": "KoshPOS",
+  "description": "Fast Android-first retail barcode billing, cart checkout, GST invoice management, and thermal receipt printing.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
