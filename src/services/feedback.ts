@@ -138,3 +138,47 @@ export function triggerScanFeedback(
     playFallbackSynthTone('success');
   }
 }
+
+/**
+ * Plays a warm, crisp two-tone payment confirmation chime (C6 -> G6) plus
+ * double haptic confirmation pulse so both cashier and customer feel purchase closure.
+ */
+export function triggerPaymentSuccessFeedback(settings: ScannerSettings): void {
+  if (settings.hapticEnabled && typeof navigator !== 'undefined' && 'vibrate' in navigator) {
+    try {
+      navigator.vibrate([25, 45, 55]);
+    } catch {
+      // Ignore if vibration blocked
+    }
+  }
+
+  if (!settings.soundEnabled) return;
+
+  try {
+    const ctx = getAudioContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    const notes = [
+      { freq: 1046.5, start: 0, duration: 0.14 }, // C6
+      { freq: 1567.98, start: 0.095, duration: 0.24 }, // G6
+    ];
+
+    for (const n of notes) {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(n.freq, now + n.start);
+      gain.gain.setValueAtTime(0.0001, now + n.start);
+      gain.gain.exponentialRampToValueAtTime(0.2, now + n.start + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + n.start + n.duration);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now + n.start);
+      osc.stop(now + n.start + n.duration + 0.02);
+    }
+  } catch {
+    // Ignore audio restrictions
+  }
+}
+

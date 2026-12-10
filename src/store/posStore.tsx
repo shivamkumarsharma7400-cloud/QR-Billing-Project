@@ -7,6 +7,7 @@ import {
   GoogleSheetsConfig,
   HeldCart,
   Invoice,
+  PaperWidthMm,
   PaymentMethod,
   PrinterConfig,
   Product,
@@ -200,7 +201,13 @@ interface PosContextValue {
   updateScannerSettings: (patch: Partial<ScannerSettings>) => void;
   updatePrinterConfig: (patch: Partial<PrinterConfig>) => void;
   updateGoogleSheetsConfig: (patch: Partial<GoogleSheetsConfig>) => void;
-  applyCloudRestore: (data: { products?: Product[]; customers?: SavedCustomer[] }) => void;
+  applyCloudRestore: (data: {
+    products?: Product[];
+    customers?: SavedCustomer[];
+    invoices?: Invoice[];
+    businessDetails?: Partial<ShopProfile>;
+    paperWidthMm?: PaperWidthMm;
+  }) => void;
   resetDemoFixtures: () => void;
 }
 
@@ -222,18 +229,25 @@ export const PosProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   }, [state]);
 
+  // Debounce timer so editing shop fields doesn't spam Google Sheets on every keystroke
+  const shopSyncTimerRef = useRef<number | null>(null);
+
   const triggerBackgroundSheetSync = useCallback(
     (
       sheetsCfg: GoogleSheetsConfig,
       products: Product[],
       customers: SavedCustomer[],
-      singleInvoice?: Invoice
+      singleInvoice?: Invoice,
+      shopProfile?: ShopProfile,
+      printerConfig?: PrinterConfig
     ) => {
       if (!sheetsCfg.connected || !sheetsCfg.autoSync || !sheetsCfg.webAppUrl) return;
       pushAllToGoogleSheet(sheetsCfg.webAppUrl, {
         products,
         customers,
         singleInvoice,
+        shopProfile,
+        printerConfig,
       })
         .then((res) => {
           if (res.ok) {
@@ -738,8 +752,20 @@ export const PosProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
       }
 
-      // 3. Fire background Google Sheets sync if connected & auto-sync enabled
-      triggerBackgroundSheetSync(prev.googleSheets, nextProducts, nextCustomers, invoice);
+      const nextShopProfile: ShopProfile = {
+        ...prev.shopProfile,
+        nextInvoiceSequence: prev.shopProfile.nextInvoiceSequence + 1,
+      };
+
+      // 3. Fire background Google Sheets sync (Products, Customers, Invoice, Business Details & Analytics)
+      triggerBackgroundSheetSync(
+        prev.googleSheets,
+        nextProducts,
+        nextCustomers,
+        invoice,
+        nextShopProfile,
+        prev.printerConfig
+      );
 
       return {
         ...prev,
@@ -750,10 +776,7 @@ export const PosProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         heldCarts: prev.activeCart.resumedFromHoldId
           ? prev.heldCarts.filter((h) => h.id !== prev.activeCart.resumedFromHoldId)
           : prev.heldCarts,
-        shopProfile: {
-          ...prev.shopProfile,
-          nextInvoiceSequence: prev.shopProfile.nextInvoiceSequence + 1,
-        },
+        shopProfile: nextShopProfile,
       };
     });
 
@@ -783,12 +806,37 @@ export const PosProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }));
   }, []);
 
-  const updateShopProfile = useCallback((patch: Partial<ShopProfile>) => {
-    setState((prev) => ({
-      ...prev,
-      shopProfile: { ...prev.shopProfile, ...patch },
-    }));
-  }, []);
+  const updateShopProfile = useCallback(
+    (patch: Partial<ShopProfile>) => {
+      setState((prev) => {
+        const nextShopProfile: ShopProfile = {
+          ...prev.shopProfile,
+          ...patch,
+          appName: DEFAULT_SHOP_PROFILE.appName,
+        };
+        if (prev.googleSheets.connected && prev.googleSheets.autoSync && prev.googleSheets.webAppUrl) {
+          if (shopSyncTimerRef.current) {
+            window.clearTimeout(shopSyncTimerRef.current);
+          }
+          shopSyncTimerRef.current = window.setTimeout(() => {
+            triggerBackgroundSheetSync(
+              prev.googleSheets,
+              prev.products,
+              prev.customers,
+              undefined,
+              nextShopProfile,
+              prev.printerConfig
+            );
+          }, 1400);
+        }
+        return {
+          ...prev,
+          shopProfile: nextShopProfile,
+        };
+      });
+    },
+    [triggerBackgroundSheetSync]
+  );
 
   const updateScannerSettings = useCallback((patch: Partial<ScannerSettings>) => {
     setState((prev) => ({
@@ -812,19 +860,81 @@ export const PosProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, []);
 
   const applyCloudRestore = useCallback(
-    (data: { products?: Product[]; customers?: SavedCustomer[] }) => {
-      setState((prev) => ({
-        ...prev,
-        products:
-          data.products && data.products.length > 0
-            ? data.products.map(normalizeProduct)
-            : prev.products,
-        customers: data.customers ? data.customers : prev.customers,
-        googleSheets: {
-          ...prev.googleSheets,
-          lastSyncedAt: new Date().toISOString(),
-        },
-      }));
+    (data: {
+      products?: Product[];
+      customers?: SavedCustomer[];
+      invoices?: Invoice[];
+      businessDetails?: Partial<ShopProfile>;
+      paperWidthMm?: PaperWidthMm;
+    }) => {
+      setState((prev) => {
+        // Merge restored invoices without duplicating by invoiceNumber, sorted newest-first
+        let nextInvoices = prev.invoices;
+        const baseProfile: ShopProfile = data.businessDetails
+          ? {
+              ...prev.shopProfile,
+              ...data.businessDetails,
+              appName: DEFAULT_SHOP_PROFILE.appName,
+            }
+          : prev.shopProfile;
+        let nextSeq = Math.max(
+          prev.shopProfile.nextInvoiceSequence,
+          baseProfile.nextInvoiceSequence || 1
+        );
+
+        if (data.invoices && data.invoices.length > 0) {
+          const byNum = new Map<string, Invoice>();
+          for (const inv of data.invoices) {
+            byNum.set(inv.invoiceNumber, inv);
+          }
+          // Preserve locally created full invoices over legacy reconstructed ones when numbers match
+          for (const localInv of prev.invoices) {
+            const cloudMatch = byNum.get(localInv.invoiceNumber);
+            if (
+              !cloudMatch ||
+              !localInv.history.some((h) => h.action === 'Restored from Google Sheet')
+            ) {
+              byNum.set(localInv.invoiceNumber, localInv);
+            }
+          }
+          nextInvoices = Array.from(byNum.values()).sort(
+            (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+          );
+
+          // Advance invoice sequence past the highest restored bill number
+          for (const inv of nextInvoices) {
+            const match = inv.invoiceNumber.match(/(\d+)$/);
+            if (match) {
+              const num = parseInt(match[1], 10);
+              if (Number.isFinite(num) && num >= nextSeq) {
+                nextSeq = num + 1;
+              }
+            }
+          }
+        }
+
+        return {
+          ...prev,
+          products:
+            data.products && data.products.length > 0
+              ? data.products.map(normalizeProduct)
+              : prev.products,
+          customers:
+            data.customers && data.customers.length > 0 ? data.customers : prev.customers,
+          invoices: nextInvoices,
+          shopProfile: {
+            ...baseProfile,
+            nextInvoiceSequence: nextSeq,
+          },
+          printerConfig: data.paperWidthMm
+            ? { ...prev.printerConfig, paperWidthMm: data.paperWidthMm }
+            : prev.printerConfig,
+          googleSheets: {
+            ...prev.googleSheets,
+            lastSyncedAt: new Date().toISOString(),
+          },
+        };
+      });
     },
     []
   );

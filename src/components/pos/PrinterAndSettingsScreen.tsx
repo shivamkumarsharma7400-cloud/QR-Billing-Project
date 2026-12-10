@@ -149,6 +149,8 @@ export const PrinterAndSettingsScreen: React.FC<PrinterAndSettingsScreenProps> =
       products,
       customers,
       invoices,
+      shopProfile,
+      printerConfig,
     });
     setCloudBusy(null);
     if (res.ok) {
@@ -168,12 +170,15 @@ export const PrinterAndSettingsScreen: React.FC<PrinterAndSettingsScreenProps> =
     const targetUrl = sheetUrlInput.trim() || googleSheets.webAppUrl;
     setCloudBusy('pull');
     setCloudStatus(null);
-    const res = await pullFromGoogleSheet(targetUrl);
+    const res = await pullFromGoogleSheet(targetUrl, shopProfile);
     setCloudBusy(null);
     if (res.ok) {
       applyCloudRestore({
         products: res.products,
         customers: res.customers,
+        invoices: res.invoices,
+        businessDetails: res.businessDetails,
+        paperWidthMm: res.paperWidthMm,
       });
       updateGoogleSheetsConfig({
         webAppUrl: targetUrl,
@@ -181,7 +186,7 @@ export const PrinterAndSettingsScreen: React.FC<PrinterAndSettingsScreenProps> =
         sheetTitle: res.sheetTitle || googleSheets.sheetTitle,
         lastSyncedAt: new Date().toISOString(),
       });
-      setCloudStatus({ ok: true, text: res.message });
+      setCloudStatus({ ok: !res.scriptUpdateNeeded, text: res.message });
     } else {
       setCloudStatus({ ok: false, text: res.message });
     }
@@ -329,7 +334,7 @@ export const PrinterAndSettingsScreen: React.FC<PrinterAndSettingsScreenProps> =
                 <p className="text-[13px] font-semibold text-[#20212B]">
                   1. Paste script in Google Sheets
                 </p>
-                <span className="text-[11px] font-medium text-[#6B6D7E]">3 tabs auto-created</span>
+                <span className="text-[11px] font-medium text-[#3546FF]">5 tabs auto-created</span>
               </div>
               <ol className="text-[12px] text-[#4A4C5E] space-y-1.5 list-decimal pl-4 leading-snug">
                 <li>
@@ -449,9 +454,10 @@ export const PrinterAndSettingsScreen: React.FC<PrinterAndSettingsScreenProps> =
                 </button>
               </div>
               <p className="text-[11.5px] text-[#6B6D7E] leading-snug">
-                <strong>Backup</strong> saves Products (with stock), Customers, and Invoices into
-                separate tabs. <strong>Restore</strong> downloads Products, stock counts, and
-                Customers back to this phone.
+                <strong>Backup</strong> syncs 5 tabs: Products (with stock), Customers, Invoices,{' '}
+                <strong>Business Analytics</strong> (with daily sales &amp; payment graphs), and{' '}
+                <strong>Business Details</strong>. <strong>Restore</strong> fetches all products,
+                customers, invoices, and your shop details in one tap.
               </p>
 
               <label className="flex items-center justify-between pt-2 border-t border-[#E6E8F2]">

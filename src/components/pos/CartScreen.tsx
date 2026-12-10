@@ -1,6 +1,8 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
 import {
   Banknote,
+  Check,
   ChevronLeft,
   ChevronRight,
   CreditCard,
@@ -22,6 +24,7 @@ import {
   parseRupeesToPaise,
 } from '../../utils/money';
 import { Invoice, PaymentMethod, SavedCustomer } from '../../types/pos';
+import { triggerPaymentSuccessFeedback } from '../../services/feedback';
 import { ProductBadge } from './ProductBadge';
 import { ModalSheet } from './ModalSheet';
 
@@ -56,6 +59,7 @@ export const CartScreen: React.FC<CartScreenProps> = ({
     holdActiveCart,
     finalizeSale,
     shopProfile,
+    scannerSettings,
   } = usePos();
 
   const [customerOpen, setCustomerOpen] = useState(false);
@@ -78,8 +82,18 @@ export const CartScreen: React.FC<CartScreenProps> = ({
   const [holdSheetOpen, setHoldSheetOpen] = useState(false);
   const [holdLabel, setHoldLabel] = useState('');
   const [charging, setCharging] = useState(false);
+  const [completedInvoice, setCompletedInvoice] = useState<Invoice | null>(null);
+  const transitionTimerRef = useRef<number | null>(null);
 
-  const isEmpty = cartTotals.items.length === 0;
+  useEffect(() => {
+    return () => {
+      if (transitionTimerRef.current) {
+        window.clearTimeout(transitionTimerRef.current);
+      }
+    };
+  }, []);
+
+  const isEmpty = cartTotals.items.length === 0 && !completedInvoice;
 
   const openCustomerPicker = () => {
     setCustomerQuery('');
@@ -149,13 +163,20 @@ export const CartScreen: React.FC<CartScreenProps> = ({
   };
 
   const handleCharge = () => {
-    if (isEmpty || charging) return;
+    if (isEmpty || charging || completedInvoice) return;
     setCharging(true);
     const created = finalizeSale();
     if (created) {
-      onSaleFinalized(created);
+      setCompletedInvoice(created);
+      triggerPaymentSuccessFeedback(scannerSettings);
+      transitionTimerRef.current = window.setTimeout(() => {
+        setCharging(false);
+        setCompletedInvoice(null);
+        onSaleFinalized(created);
+      }, 1050);
+    } else {
+      setCharging(false);
     }
-    window.setTimeout(() => setCharging(false), 600);
   };
 
   const paymentOptions: Array<{ id: PaymentMethod; label: string; icon: React.ReactNode }> = [
@@ -170,8 +191,19 @@ export const CartScreen: React.FC<CartScreenProps> = ({
     return c.name.toLowerCase().includes(q) || (c.phone || '').toLowerCase().includes(q);
   });
 
+  const displayItems = completedInvoice ? completedInvoice.items : cartTotals.items;
+  const displaySubtotalPaise = completedInvoice
+    ? completedInvoice.itemsSubtotalPaise
+    : cartTotals.itemsSubtotalPaise;
+  const displayTotalPaise = completedInvoice
+    ? completedInvoice.totalPaise
+    : cartTotals.totalPaise;
+  const displayUnitsCount = completedInvoice
+    ? completedInvoice.totalUnitsCount
+    : cartTotals.totalUnitsCount;
+
   return (
-    <div className="flex flex-col h-full w-full bg-white overflow-hidden">
+    <div className="relative flex flex-col h-full w-full bg-white overflow-hidden">
       {/* Safe-area Top Bar — cleanly below Android status bar with zero line overlap */}
       <header className="shrink-0 bg-white border-b border-[#ECEEF5] pt-[env(safe-area-inset-top,0px)]">
         <div className="px-3 h-[54px] flex items-center justify-between gap-2">
@@ -186,8 +218,7 @@ export const CartScreen: React.FC<CartScreenProps> = ({
             </button>
             <h1 className="text-[17px] font-semibold text-[#20212B] tracking-[-0.01em]">Cart</h1>
             <span className="text-[12.5px] text-[#6B6D7E] tabular-nums ml-1.5 whitespace-nowrap">
-              · {cartTotals.totalUnitsCount}{' '}
-              {cartTotals.totalUnitsCount === 1 ? 'item' : 'items'}
+              · {displayUnitsCount} {displayUnitsCount === 1 ? 'item' : 'items'}
             </span>
           </div>
 
@@ -279,7 +310,7 @@ export const CartScreen: React.FC<CartScreenProps> = ({
           <>
             {/* Product Line Items */}
             <div className="divide-y divide-[#ECEEF5]">
-              {cartTotals.items.map((item) => (
+              {displayItems.map((item) => (
                 <div key={item.productId} className="py-3 flex items-center gap-2.5">
                   <ProductBadge name={item.name} size="md" variant="icon" />
 
@@ -371,7 +402,7 @@ export const CartScreen: React.FC<CartScreenProps> = ({
               <div className="flex items-center justify-between text-[#5D5E6E]">
                 <span>Subtotal</span>
                 <span className="tabular-nums font-medium text-[#20212B]">
-                  {formatINR(cartTotals.itemsSubtotalPaise)}
+                  {formatINR(displaySubtotalPaise)}
                 </span>
               </div>
 
@@ -469,7 +500,7 @@ export const CartScreen: React.FC<CartScreenProps> = ({
                   )}
                 </div>
                 <span className="text-[20px] font-bold text-[#20212B] tabular-nums tracking-[-0.02em]">
-                  {formatINR(cartTotals.totalPaise)}
+                  {formatINR(displayTotalPaise)}
                 </span>
               </div>
             </div>
@@ -509,7 +540,7 @@ export const CartScreen: React.FC<CartScreenProps> = ({
         <div className="flex items-center gap-2.5">
           <button
             type="button"
-            disabled={isEmpty}
+            disabled={isEmpty || Boolean(completedInvoice)}
             onClick={() => {
               setHoldLabel(activeCart.customer?.name || '');
               setHoldSheetOpen(true);
@@ -520,19 +551,141 @@ export const CartScreen: React.FC<CartScreenProps> = ({
             Hold
           </button>
 
-          <button
+          <motion.button
             type="button"
             disabled={isEmpty || charging}
             onClick={handleCharge}
-            className="flex-1 h-[48px] px-5 rounded-full bg-[#3546FF] hover:bg-[#2838EB] active:bg-[#1F2ED6] disabled:opacity-45 text-white text-[15px] font-semibold flex items-center justify-center gap-2 transition-colors shadow-[0_6px_18px_-6px_rgba(53,70,255,0.45)]"
+            animate={
+              completedInvoice
+                ? { scale: [1, 1.035, 1] }
+                : { scale: 1 }
+            }
+            transition={{ duration: 0.32, ease: 'easeOut' }}
+            className={`flex-1 h-[48px] px-5 rounded-full text-white text-[15px] font-semibold flex items-center justify-center gap-2 transition-colors duration-300 ${
+              completedInvoice
+                ? 'bg-[#16A34A] shadow-[0_8px_22px_-6px_rgba(22,163,74,0.6)]'
+                : 'bg-[#3546FF] hover:bg-[#2838EB] active:bg-[#1F2ED6] disabled:opacity-45 shadow-[0_6px_18px_-6px_rgba(53,70,255,0.45)]'
+            }`}
           >
-            <span>Charge</span>
-            {!isEmpty && (
-              <span className="tabular-nums">{formatINR(cartTotals.totalPaise)}</span>
+            {completedInvoice ? (
+              <motion.span
+                initial={{ opacity: 0, y: 4 }}
+                animate={{ opacity: 1, y: 0 }}
+                className="flex items-center gap-2"
+              >
+                <span className="w-5 h-5 rounded-full bg-white/20 flex items-center justify-center">
+                  <Check className="w-3.5 h-3.5 text-white" strokeWidth={3} />
+                </span>
+                <span>Payment Complete</span>
+              </motion.span>
+            ) : (
+              <>
+                <span>Charge</span>
+                {!isEmpty && (
+                  <span className="tabular-nums">{formatINR(displayTotalPaise)}</span>
+                )}
+              </>
             )}
-          </button>
+          </motion.button>
         </div>
       </div>
+
+      {/* Purchase Complete Confirmation Overlay — gives customer & cashier clear psychological closure */}
+      <AnimatePresence>
+        {completedInvoice && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.18 }}
+            className="absolute inset-0 z-40 bg-white/88 backdrop-blur-[3px] flex items-center justify-center px-6"
+            aria-live="polite"
+          >
+            <motion.div
+              initial={{ opacity: 0, scale: 0.88, y: 12 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.96 }}
+              transition={{ type: 'spring', stiffness: 360, damping: 24 }}
+              className="w-full max-w-[300px] bg-white rounded-[24px] border border-[#DCFCE7] shadow-[0_22px_54px_-16px_rgba(22,163,74,0.28)] px-6 pt-7 pb-6 text-center overflow-hidden relative"
+            >
+              {/* Animated Emerald Ripple + Checkmark Circle */}
+              <div className="relative mx-auto w-[76px] h-[76px] flex items-center justify-center">
+                <motion.span
+                  initial={{ scale: 0.7, opacity: 0.7 }}
+                  animate={{ scale: 1.55, opacity: 0 }}
+                  transition={{ duration: 0.85, ease: 'easeOut' }}
+                  className="absolute inset-0 rounded-full bg-[#22C55E]/30"
+                />
+                <motion.div
+                  initial={{ scale: 0.4, rotate: -10 }}
+                  animate={{ scale: 1, rotate: 0 }}
+                  transition={{ type: 'spring', stiffness: 420, damping: 20 }}
+                  className="relative w-[68px] h-[68px] rounded-full bg-[#16A34A] flex items-center justify-center shadow-[0_10px_24px_-6px_rgba(22,163,74,0.55)]"
+                >
+                  <svg
+                    width="34"
+                    height="34"
+                    viewBox="0 0 36 36"
+                    fill="none"
+                    aria-hidden="true"
+                  >
+                    <motion.path
+                      d="M8.5 18.5L15 25L27.5 11.5"
+                      stroke="#FFFFFF"
+                      strokeWidth="3.6"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      initial={{ pathLength: 0 }}
+                      animate={{ pathLength: 1 }}
+                      transition={{ duration: 0.34, delay: 0.12, ease: 'easeOut' }}
+                    />
+                  </svg>
+                </motion.div>
+              </div>
+
+              <motion.p
+                initial={{ opacity: 0, y: 6 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ delay: 0.16, duration: 0.22 }}
+                className="text-[12px] font-semibold uppercase tracking-[0.06em] text-[#15803D] mt-4"
+              >
+                Payment Received
+              </motion.p>
+
+              <motion.p
+                initial={{ opacity: 0, y: 6 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ delay: 0.22, duration: 0.24 }}
+                className="text-[28px] font-bold text-[#20212B] tabular-nums tracking-[-0.025em] mt-0.5 leading-tight"
+              >
+                {formatINR(completedInvoice.totalPaise)}
+              </motion.p>
+
+              <motion.p
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                transition={{ delay: 0.28, duration: 0.22 }}
+                className="text-[12.5px] text-[#5D5E6E] mt-1.5"
+              >
+                Paid via {formatPaymentMethodLabel(completedInvoice.paymentMethod)} ·{' '}
+                <span className="font-medium text-[#20212B] tabular-nums">
+                  {completedInvoice.invoiceNumber}
+                </span>
+              </motion.p>
+
+              {/* Subtle auto-advancing green confirmation bar */}
+              <div className="absolute inset-x-0 bottom-0 h-[3.5px] bg-[#DCFCE7]">
+                <motion.div
+                  initial={{ width: '0%' }}
+                  animate={{ width: '100%' }}
+                  transition={{ duration: 1.0, ease: 'linear' }}
+                  className="h-full bg-[#16A34A]"
+                />
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Customer Picker & Quick-Create Sheet (select existing or save new once!) */}
       <ModalSheet
