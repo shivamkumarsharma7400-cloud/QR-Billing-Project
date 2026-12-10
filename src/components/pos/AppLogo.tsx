@@ -6,7 +6,7 @@ interface AppLogoProps {
 }
 
 /**
- * Custom KoshPOS geometric receipt + K monogram + barcode brand emblem.
+ * Custom KartPOS geometric receipt + K monogram + barcode brand emblem.
  * Mirrors the exact Android home-screen adaptive launcher icon.
  */
 export const AppLogo: React.FC<AppLogoProps> = ({ size = 34, className = '' }) => {
@@ -18,7 +18,7 @@ export const AppLogo: React.FC<AppLogoProps> = ({ size = 34, className = '' }) =
       fill="none"
       xmlns="http://www.w3.org/2000/svg"
       className={`shrink-0 ${className}`}
-      aria-label="KoshPOS logo"
+      aria-label="KartPOS logo"
     >
       <rect width="128" height="128" rx="30" fill="#3546FF" />
       <path

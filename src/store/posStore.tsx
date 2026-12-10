@@ -88,6 +88,7 @@ function loadPersistedState(): PersistedState {
     const shopProfile: ShopProfile = {
       ...DEFAULT_SHOP_PROFILE,
       ...(parsed.shopProfile || {}),
+      appName: DEFAULT_SHOP_PROFILE.appName,
     };
     return {
       version: 2,

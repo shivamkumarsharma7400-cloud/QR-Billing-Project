@@ -110,7 +110,7 @@ if (fs.existsSync(filePathsPath)) {
   console.log('Created res/xml/file_paths.xml with cache-path for native receipt sharing.');
 }
 
-// 3. Install custom KoshPOS Adaptive Launcher Icon (matching public/logo.svg)
+// 3. Install custom KartPOS Adaptive Launcher Icon (matching public/logo.svg)
 const valuesDir = path.join(resDir, 'values');
 const drawableDir = path.join(resDir, 'drawable');
 const mipmapV26Dir = path.join(resDir, 'mipmap-anydpi-v26');
@@ -122,10 +122,10 @@ fs.mkdirSync(mipmapV26Dir, { recursive: true });
 // Background royal blue color resource (unique name to avoid Gradle merge conflicts)
 const bgColorXml = `<?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="koshpos_launcher_bg">#3546FF</color>
+    <color name="kartpos_launcher_bg">#3546FF</color>
 </resources>
 `;
-fs.writeFileSync(path.join(valuesDir, 'koshpos_launcher_bg.xml'), bgColorXml, 'utf8');
+fs.writeFileSync(path.join(valuesDir, 'kartpos_launcher_bg.xml'), bgColorXml, 'utf8');
 
 // Adaptive icon foreground vector (108dp canvas; artwork centered inside 66dp safe zone)
 const fgVectorXml = `<?xml version="1.0" encoding="utf-8"?>
@@ -154,15 +154,15 @@ const fgVectorXml = `<?xml version="1.0" encoding="utf-8"?>
     </group>
 </vector>
 `;
-fs.writeFileSync(path.join(drawableDir, 'koshpos_launcher_fg.xml'), fgVectorXml, 'utf8');
+fs.writeFileSync(path.join(drawableDir, 'kartpos_launcher_fg.xml'), fgVectorXml, 'utf8');
 
 const adaptiveLauncherXml = `<?xml version="1.0" encoding="utf-8"?>
 <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
-    <background android:drawable="@color/koshpos_launcher_bg" />
-    <foreground android:drawable="@drawable/koshpos_launcher_fg" />
+    <background android:drawable="@color/kartpos_launcher_bg" />
+    <foreground android:drawable="@drawable/kartpos_launcher_fg" />
 </adaptive-icon>
 `;
 fs.writeFileSync(path.join(mipmapV26Dir, 'ic_launcher.xml'), adaptiveLauncherXml, 'utf8');
 fs.writeFileSync(path.join(mipmapV26Dir, 'ic_launcher_round.xml'), adaptiveLauncherXml, 'utf8');
 
-console.log('Configured custom KoshPOS Android adaptive launcher icon (ic_launcher & ic_launcher_round).');
+console.log('Configured custom KartPOS Android adaptive launcher icon (ic_launcher & ic_launcher_round).');

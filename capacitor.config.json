@@ -1,6 +1,6 @@
 {
-  "appId": "com.koshpos.billing",
-  "appName": "KoshPOS",
+  "appId": "com.kartpos.billing",
+  "appName": "KartPOS",
   "webDir": "dist",
   "server": {
     "androidScheme": "https"

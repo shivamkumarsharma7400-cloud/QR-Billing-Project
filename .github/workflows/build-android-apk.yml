@@ -70,13 +70,13 @@ jobs:
       - name: Prepare APK output
         run: |
           mkdir -p release-artifacts
-          cp android/app/build/outputs/apk/debug/app-debug.apk release-artifacts/KoshPOS-debug.apk
+          cp android/app/build/outputs/apk/debug/app-debug.apk release-artifacts/KartPOS-debug.apk
 
       - name: Upload Android APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: KoshPOS-Android-APK
-          path: release-artifacts/KoshPOS-debug.apk
+          name: KartPOS-Android-APK
+          path: release-artifacts/KartPOS-debug.apk
           retention-days: 30
           if-no-files-found: error
 
@@ -84,5 +84,5 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: release-artifacts/KoshPOS-debug.apk
+          files: release-artifacts/KartPOS-debug.apk
           generate_release_notes: true

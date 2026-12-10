@@ -666,21 +666,6 @@ export const PrinterAndSettingsScreen: React.FC<PrinterAndSettingsScreenProps> =
           <div className="space-y-3">
             <div>
               <label className="block text-[12px] font-medium text-[#6B6D7E] mb-1">
-                Configurable app name
-              </label>
-              <input
-                type="text"
-                value={shopProfile.appName}
-                onChange={(e) => {
-                  updateShopProfile({ appName: e.target.value });
-                  triggerSavedFeedback();
-                }}
-                className="w-full h-10 px-3 rounded-[10px] border border-[#DCE0EC] text-[13.5px] focus:outline-none focus:border-[#3546FF]"
-              />
-            </div>
-
-            <div>
-              <label className="block text-[12px] font-medium text-[#6B6D7E] mb-1">
                 Shop name (printed on receipts)
               </label>
               <input

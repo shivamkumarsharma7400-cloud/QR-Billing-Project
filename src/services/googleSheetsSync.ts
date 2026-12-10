@@ -7,13 +7,13 @@ import { formatPaymentMethodLabel, formatPlainAmount } from '../utils/money';
  * Automatically creates & syncs three tabs: Products (with Stock), Customers, and Invoices.
  */
 export const GOOGLE_APPS_SCRIPT_TEMPLATE = `/**
- * KoshPOS — Google Sheets Sync Backend (Apps Script)
+ * KartPOS — Google Sheets Sync Backend (Apps Script)
  * 1. Open your Google Sheet -> Extensions -> Apps Script
  * 2. Delete existing code, paste this script, and click Save
  * 3. Click Deploy -> New deployment -> Web app
  *    - Execute as: Me
  *    - Who has access: Anyone
- * 4. Copy the Web App URL and paste it in KoshPOS -> Settings -> Cloud Sheet
+ * 4. Copy the Web App URL and paste it in KartPOS -> Settings -> Sheet
  */
 
 const SHEETS = {

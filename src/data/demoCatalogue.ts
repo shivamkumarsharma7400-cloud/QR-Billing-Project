@@ -13,7 +13,7 @@ import {
 export const DEMO_PRODUCTS: Product[] = [];
 
 export const DEFAULT_SHOP_PROFILE: ShopProfile = {
-  appName: 'KoshPOS',
+  appName: 'KartPOS',
   shopName: 'Shree Ganesh General Store',
   address: '14 Main Market Road, Indiranagar, Bengaluru 560038',
   phone: '+91 98450 11223',
@@ -22,7 +22,7 @@ export const DEFAULT_SHOP_PROFILE: ShopProfile = {
   upiId: '',
   upiPayeeName: 'Shree Ganesh General Store',
   operatorName: 'Ramesh K.',
-  invoicePrefix: 'KHZ',
+  invoicePrefix: 'KRT',
   nextInvoiceSequence: 1,
   footerNote: 'Thank you for shopping with us!',
 };
