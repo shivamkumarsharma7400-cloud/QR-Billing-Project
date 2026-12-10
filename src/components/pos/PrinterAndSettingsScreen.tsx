@@ -10,6 +10,7 @@ import {
   CloudDownload,
   CloudUpload,
   Copy,
+  Download,
   Link2,
   Printer,
   RotateCcw,
@@ -18,6 +19,10 @@ import {
   Usb,
   Volume2,
 } from 'lucide-react';
+import { Capacitor } from '@capacitor/core';
+import { Directory, Filesystem } from '@capacitor/filesystem';
+import { Share } from '@capacitor/share';
+import { AppLogo } from './AppLogo';
 import { usePos } from '../../store/posStore';
 import { PaperWidthMm, PrinterAdapterKind } from '../../types/pos';
 import {
@@ -796,6 +801,67 @@ export const PrinterAndSettingsScreen: React.FC<PrinterAndSettingsScreenProps> =
                 }}
                 className="w-full h-10 px-3 rounded-[10px] border border-[#DCE0EC] text-[13.5px] focus:outline-none focus:border-[#3546FF]"
               />
+            </div>
+
+            {/* Downloadable KartPOS Logo PNG Card */}
+            <div className="p-3.5 rounded-[12px] bg-[#F7F7FC] border border-[#ECEEF5] flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <AppLogo size={44} />
+                <div className="min-w-0">
+                  <p className="text-[13px] font-semibold text-[#20212B] truncate">
+                    KartPOS Logo (PNG)
+                  </p>
+                  <p className="text-[11.5px] text-[#6B6D7E]">
+                    1024 × 1024 transparent PNG
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={async () => {
+                  try {
+                    const res = await fetch('/kartpos-logo.png');
+                    const blob = await res.blob();
+                    if (Capacitor.isNativePlatform()) {
+                      const reader = new FileReader();
+                      reader.onloadend = async () => {
+                        const base64 = String(reader.result || '').split(',')[1] || '';
+                        if (!base64) return;
+                        const saved = await Filesystem.writeFile({
+                          path: 'kartpos-logo.png',
+                          data: base64,
+                          directory: Directory.Cache,
+                        });
+                        await Share.share({
+                          title: 'KartPOS Logo PNG',
+                          files: [saved.uri],
+                          dialogTitle: 'Save or share KartPOS logo',
+                        });
+                      };
+                      reader.readAsDataURL(blob);
+                      return;
+                    }
+                    const url = URL.createObjectURL(blob);
+                    const a = document.createElement('a');
+                    a.href = url;
+                    a.download = 'kartpos-logo.png';
+                    document.body.appendChild(a);
+                    a.click();
+                    a.remove();
+                    URL.revokeObjectURL(url);
+                  } catch {
+                    // Fallback direct link
+                    const a = document.createElement('a');
+                    a.href = '/kartpos-logo.png';
+                    a.download = 'kartpos-logo.png';
+                    a.click();
+                  }
+                }}
+                className="h-9 px-3.5 rounded-full bg-[#3546FF] hover:bg-[#2838EB] text-white text-[12px] font-semibold inline-flex items-center gap-1.5 shrink-0 transition-colors"
+              >
+                <Download className="w-3.5 h-3.5" />
+                Download PNG
+              </button>
             </div>
           </div>
         )}
