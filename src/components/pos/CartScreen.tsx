@@ -10,6 +10,7 @@ import {
   Plus,
   QrCode,
   ScanBarcode,
+  Search,
   Trash2,
   UserPlus,
   X,
@@ -20,7 +21,7 @@ import {
   formatPaymentMethodLabel,
   parseRupeesToPaise,
 } from '../../utils/money';
-import { Invoice, PaymentMethod } from '../../types/pos';
+import { Invoice, PaymentMethod, SavedCustomer } from '../../types/pos';
 import { ProductBadge } from './ProductBadge';
 import { ModalSheet } from './ModalSheet';
 
@@ -42,6 +43,8 @@ export const CartScreen: React.FC<CartScreenProps> = ({
   const {
     activeCart,
     cartTotals,
+    customers,
+    addSavedCustomer,
     updateLineQuantity,
     removeCartLine,
     setBillingMode,
@@ -56,9 +59,11 @@ export const CartScreen: React.FC<CartScreenProps> = ({
   } = usePos();
 
   const [customerOpen, setCustomerOpen] = useState(false);
-  const [custName, setCustName] = useState(activeCart.customer?.name || '');
-  const [custPhone, setCustPhone] = useState(activeCart.customer?.phone || '');
-  const [custGstin, setCustGstin] = useState(activeCart.customer?.gstin || '');
+  const [customerTab, setCustomerTab] = useState<'pick' | 'new'>('pick');
+  const [customerQuery, setCustomerQuery] = useState('');
+  const [custName, setCustName] = useState('');
+  const [custPhone, setCustPhone] = useState('');
+  const [custGstin, setCustGstin] = useState('');
 
   const [chargeOpen, setChargeOpen] = useState(false);
   const [chargeLabel, setChargeLabel] = useState('Packing charge');
@@ -76,17 +81,43 @@ export const CartScreen: React.FC<CartScreenProps> = ({
 
   const isEmpty = cartTotals.items.length === 0;
 
-  const handleSaveCustomer = (e: React.FormEvent) => {
+  const openCustomerPicker = () => {
+    setCustomerQuery('');
+    setCustName(activeCart.customer?.name || '');
+    setCustPhone(activeCart.customer?.phone || '');
+    setCustGstin(activeCart.customer?.gstin || '');
+    setCustomerTab(customers.length > 0 ? 'pick' : 'new');
+    setCustomerOpen(true);
+  };
+
+  const handleSelectExistingCustomer = (c: SavedCustomer) => {
+    setCustomer({
+      id: c.id,
+      name: c.name,
+      phone: c.phone || undefined,
+      gstin: c.gstin || undefined,
+    });
+    setCustomerOpen(false);
+  };
+
+  const handleCreateAndAttachCustomer = (e: React.FormEvent) => {
     e.preventDefault();
     if (!custName.trim()) {
       setCustomer(null);
-    } else {
-      setCustomer({
-        name: custName.trim(),
-        phone: custPhone.trim() || undefined,
-        gstin: custGstin.trim() || undefined,
-      });
+      setCustomerOpen(false);
+      return;
     }
+    const created = addSavedCustomer({
+      name: custName.trim(),
+      phone: custPhone.trim(),
+      gstin: custGstin.trim() || undefined,
+    });
+    setCustomer({
+      id: created.id,
+      name: created.name,
+      phone: created.phone || undefined,
+      gstin: created.gstin || undefined,
+    });
     setCustomerOpen(false);
   };
 
@@ -133,34 +164,42 @@ export const CartScreen: React.FC<CartScreenProps> = ({
     { id: 'upi_qr', label: 'UPI / QR', icon: <QrCode className="w-[15px] h-[15px]" strokeWidth={1.8} /> },
   ];
 
+  const filteredCustomers = customers.filter((c) => {
+    const q = customerQuery.trim().toLowerCase();
+    if (!q) return true;
+    return c.name.toLowerCase().includes(q) || (c.phone || '').toLowerCase().includes(q);
+  });
+
   return (
     <div className="flex flex-col h-full w-full bg-white overflow-hidden">
-      {/* Compact Top Bar */}
-      <header className="shrink-0 pt-safe bg-white border-b border-[#ECEEF5] px-3 h-[54px] flex items-center justify-between gap-2">
-        <div className="flex items-center gap-1 min-w-0">
+      {/* Safe-area Top Bar — cleanly below Android status bar with zero line overlap */}
+      <header className="shrink-0 bg-white border-b border-[#ECEEF5] pt-[env(safe-area-inset-top,0px)]">
+        <div className="px-3 h-[54px] flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1 min-w-0">
+            <button
+              type="button"
+              onClick={onBack}
+              className="min-h-[40px] min-w-[36px] -ml-1 flex items-center justify-center text-[#20212B] active:opacity-70"
+              aria-label="Back to scanner"
+            >
+              <ChevronLeft className="w-[22px] h-[22px]" strokeWidth={2} />
+            </button>
+            <h1 className="text-[17px] font-semibold text-[#20212B] tracking-[-0.01em]">Cart</h1>
+            <span className="text-[12.5px] text-[#6B6D7E] tabular-nums ml-1.5 whitespace-nowrap">
+              · {cartTotals.totalUnitsCount}{' '}
+              {cartTotals.totalUnitsCount === 1 ? 'item' : 'items'}
+            </span>
+          </div>
+
           <button
             type="button"
-            onClick={onBack}
-            className="min-h-[40px] min-w-[36px] -ml-1 flex items-center justify-center text-[#20212B] active:opacity-70"
-            aria-label="Back to scanner"
+            onClick={() => setEstimateOpen(true)}
+            disabled={isEmpty}
+            className="px-2.5 py-1.5 rounded-lg text-[13px] font-medium text-[#3546FF] hover:bg-[#F7F7FC] disabled:opacity-40 transition-colors whitespace-nowrap shrink-0"
           >
-            <ChevronLeft className="w-[22px] h-[22px]" strokeWidth={2} />
+            Estimate
           </button>
-          <h1 className="text-[17px] font-semibold text-[#20212B] tracking-[-0.01em]">Cart</h1>
-          <span className="text-[12.5px] text-[#8C8D9D] tabular-nums ml-1.5 whitespace-nowrap">
-            · {cartTotals.totalUnitsCount}{' '}
-            {cartTotals.totalUnitsCount === 1 ? 'item' : 'items'}
-          </span>
         </div>
-
-        <button
-          type="button"
-          onClick={() => setEstimateOpen(true)}
-          disabled={isEmpty}
-          className="px-2.5 py-1.5 rounded-lg text-[13px] font-medium text-[#3546FF] hover:bg-[#F7F7FC] disabled:opacity-40 transition-colors whitespace-nowrap shrink-0"
-        >
-          Estimate
-        </button>
       </header>
 
       {/* Compact Retail / Invoice Mode Selector directly below header */}
@@ -178,7 +217,7 @@ export const CartScreen: React.FC<CartScreenProps> = ({
             className={`flex-1 h-[30px] rounded-[8px] text-[12.5px] font-medium transition-all whitespace-nowrap ${
               activeCart.billingMode === 'retail'
                 ? 'bg-white text-[#20212B] shadow-[0_1px_2px_rgba(16,18,35,0.08)]'
-                : 'text-[#8C8D9D] hover:text-[#20212B]'
+                : 'text-[#6B6D7E] hover:text-[#20212B]'
             }`}
           >
             Retail
@@ -191,7 +230,7 @@ export const CartScreen: React.FC<CartScreenProps> = ({
             className={`flex-1 h-[30px] rounded-[8px] text-[12.5px] font-medium transition-all whitespace-nowrap ${
               activeCart.billingMode === 'invoice'
                 ? 'bg-white text-[#20212B] shadow-[0_1px_2px_rgba(16,18,35,0.08)]'
-                : 'text-[#8C8D9D] hover:text-[#20212B]'
+                : 'text-[#6B6D7E] hover:text-[#20212B]'
             }`}
           >
             Invoice
@@ -216,7 +255,7 @@ export const CartScreen: React.FC<CartScreenProps> = ({
               <ScanBarcode className="w-6 h-6" strokeWidth={1.7} />
             </div>
             <p className="text-[15px] font-semibold text-[#20212B]">Your cart is empty</p>
-            <p className="text-[13px] text-[#8C8D9D] mt-1 max-w-[240px]">
+            <p className="text-[13px] text-[#6B6D7E] mt-1 max-w-[240px]">
               Scan packaged barcodes or pick products from your catalogue to start billing.
             </p>
             <div className="mt-5 flex items-center gap-2.5">
@@ -244,13 +283,12 @@ export const CartScreen: React.FC<CartScreenProps> = ({
                 <div key={item.productId} className="py-3 flex items-center gap-2.5">
                   <ProductBadge name={item.name} size="md" variant="icon" />
 
-                  {/* Product name & price — min-w-0 prevents colliding with stepper */}
                   <div className="min-w-0 flex-1 pr-1">
                     <p className="text-[14px] font-medium text-[#20212B] leading-[1.3] line-clamp-2 break-words">
                       {item.name}
                     </p>
-                    <div className="flex items-center gap-1.5 mt-0.5 text-[12px] text-[#8C8D9D] tabular-nums">
-                      <span className="font-medium text-[#20212B]">
+                    <div className="flex items-center gap-1.5 mt-0.5 text-[12px] text-[#6B6D7E] tabular-nums">
+                      <span className="font-semibold text-[#20212B]">
                         {formatINR(item.lineTotalPaise)}
                       </span>
                       {item.quantity > 1 && (
@@ -292,7 +330,7 @@ export const CartScreen: React.FC<CartScreenProps> = ({
                     <button
                       type="button"
                       onClick={() => removeCartLine(item.productId)}
-                      className="w-8 h-8 flex items-center justify-center rounded-lg text-[#8C8D9D] hover:text-[#E11D48] hover:bg-[#FFF1F2] transition-colors"
+                      className="w-8 h-8 flex items-center justify-center rounded-lg text-[#6B6D7E] hover:text-[#E11D48] hover:bg-[#FFF1F2] transition-colors"
                       aria-label={`Remove ${item.name}`}
                     >
                       <Trash2 className="w-[15px] h-[15px]" strokeWidth={1.75} />
@@ -302,16 +340,11 @@ export const CartScreen: React.FC<CartScreenProps> = ({
               ))}
             </div>
 
-            {/* Add Customer Row with Optional hint */}
+            {/* Add / Pick Saved Customer Row */}
             <div className="mt-2 pt-2 border-t border-[#ECEEF5]">
               <button
                 type="button"
-                onClick={() => {
-                  setCustName(activeCart.customer?.name || '');
-                  setCustPhone(activeCart.customer?.phone || '');
-                  setCustGstin(activeCart.customer?.gstin || '');
-                  setCustomerOpen(true);
-                }}
+                onClick={openCustomerPicker}
                 className="w-full py-2.5 px-3 rounded-[11px] bg-[#F7F7FC] hover:bg-[#F0F1FA] flex items-center justify-between gap-2 transition-colors"
               >
                 <span className="flex items-center gap-2.5 min-w-0">
@@ -322,8 +355,12 @@ export const CartScreen: React.FC<CartScreenProps> = ({
                     {activeCart.customer?.name ? activeCart.customer.name : 'Add customer'}
                   </span>
                 </span>
-                <span className="flex items-center gap-1 text-[12px] text-[#8C8D9D] shrink-0">
-                  {activeCart.customer?.phone ? activeCart.customer.phone : 'Optional'}
+                <span className="flex items-center gap-1 text-[12px] text-[#6B6D7E] shrink-0">
+                  {activeCart.customer?.phone
+                    ? activeCart.customer.phone
+                    : customers.length > 0
+                    ? `${customers.length} saved`
+                    : 'Optional'}
                   <ChevronRight className="w-4 h-4" />
                 </span>
               </button>
@@ -343,7 +380,7 @@ export const CartScreen: React.FC<CartScreenProps> = ({
                   {cartTotals.taxBreakdown.map((grp) => (
                     <div
                       key={grp.taxRateBps}
-                      className="flex items-center justify-between text-[12.5px] text-[#8C8D9D]"
+                      className="flex items-center justify-between text-[12.5px] text-[#6B6D7E]"
                     >
                       <span>
                         GST {grp.taxRatePercentLabel}{' '}
@@ -355,7 +392,6 @@ export const CartScreen: React.FC<CartScreenProps> = ({
                 </div>
               )}
 
-              {/* Additional Charges */}
               {activeCart.additionalCharges.map((chg) => (
                 <div
                   key={chg.id}
@@ -366,7 +402,7 @@ export const CartScreen: React.FC<CartScreenProps> = ({
                     <button
                       type="button"
                       onClick={() => removeAdditionalCharge(chg.id)}
-                      className="text-[#8C8D9D] hover:text-[#E11D48]"
+                      className="text-[#6B6D7E] hover:text-[#E11D48]"
                       aria-label={`Remove ${chg.label}`}
                     >
                       <X className="w-3.5 h-3.5" />
@@ -378,7 +414,6 @@ export const CartScreen: React.FC<CartScreenProps> = ({
                 </div>
               ))}
 
-              {/* Discount line if applied */}
               {cartTotals.discountPaise > 0 && (
                 <div className="flex items-center justify-between text-[13px] text-[#15803D]">
                   <span className="flex items-center gap-1.5">
@@ -386,7 +421,7 @@ export const CartScreen: React.FC<CartScreenProps> = ({
                     <button
                       type="button"
                       onClick={() => setDiscountPaise(0)}
-                      className="text-[#8C8D9D] hover:text-[#E11D48]"
+                      className="text-[#6B6D7E] hover:text-[#E11D48]"
                       aria-label="Remove discount"
                     >
                       <X className="w-3.5 h-3.5" />
@@ -396,7 +431,6 @@ export const CartScreen: React.FC<CartScreenProps> = ({
                 </div>
               )}
 
-              {/* Compact Add charge & Discount action triggers */}
               <div className="flex items-center gap-3 pt-0.5">
                 <button
                   type="button"
@@ -425,12 +459,11 @@ export const CartScreen: React.FC<CartScreenProps> = ({
                 </button>
               </div>
 
-              {/* Emphasized Total */}
               <div className="pt-2.5 mt-1 border-t border-[#ECEEF5] flex items-baseline justify-between">
                 <div>
                   <span className="text-[15px] font-semibold text-[#20212B]">Total</span>
                   {cartTotals.totalTaxPaise > 0 && cartTotals.allTaxInclusive && (
-                    <span className="block text-[11px] text-[#8C8D9D]">
+                    <span className="block text-[11px] text-[#6B6D7E]">
                       Incl. {formatINR(cartTotals.totalTaxPaise)} GST
                     </span>
                   )}
@@ -446,11 +479,10 @@ export const CartScreen: React.FC<CartScreenProps> = ({
 
       {/* Fixed Bottom Payment Method Chips + Hold / Charge Actions */}
       <div className="shrink-0 bg-white border-t border-[#ECEEF5] px-4 pt-3 pb-safe space-y-3">
-        {/* Payment Method Chips */}
         <div>
           <div className="flex items-center justify-between mb-1.5">
-            <span className="text-[11.5px] font-medium text-[#8C8D9D]">Payment method</span>
-            <span className="text-[11px] text-[#8C8D9D]">Recorded on bill</span>
+            <span className="text-[11.5px] font-medium text-[#6B6D7E]">Payment method</span>
+            <span className="text-[11px] text-[#6B6D7E]">Recorded on bill</span>
           </div>
           <div className="grid grid-cols-3 gap-2">
             {paymentOptions.map((opt) => {
@@ -474,7 +506,6 @@ export const CartScreen: React.FC<CartScreenProps> = ({
           </div>
         </div>
 
-        {/* Hold (secondary left) + Charge (primary blue pill right) */}
         <div className="flex items-center gap-2.5">
           <button
             type="button"
@@ -503,71 +534,152 @@ export const CartScreen: React.FC<CartScreenProps> = ({
         </div>
       </div>
 
-      {/* Add / Edit Customer Sheet */}
+      {/* Customer Picker & Quick-Create Sheet (select existing or save new once!) */}
       <ModalSheet
         open={customerOpen}
-        title="Customer details"
-        subtitle="Optional — printed on the invoice and saved with the bill."
+        title="Select or add customer"
+        subtitle="Pick a saved customer with one tap, or add a new one for future bills."
         onClose={() => setCustomerOpen(false)}
       >
-        <form onSubmit={handleSaveCustomer} className="space-y-3">
-          <div>
-            <label className="block text-[12px] font-medium text-[#8C8D9D] mb-1">
-              Customer name
-            </label>
-            <input
-              type="text"
-              value={custName}
-              onChange={(e) => setCustName(e.target.value)}
-              placeholder="Walk-in customer name"
-              className="w-full h-10 px-3 rounded-[10px] border border-[#DCE0EC] text-[14px] focus:outline-none focus:border-[#3546FF]"
-            />
-          </div>
-          <div>
-            <label className="block text-[12px] font-medium text-[#8C8D9D] mb-1">
-              Phone (optional)
-            </label>
-            <input
-              type="tel"
-              value={custPhone}
-              onChange={(e) => setCustPhone(e.target.value)}
-              placeholder="+91 98XXX XXXXX"
-              className="w-full h-10 px-3 rounded-[10px] border border-[#DCE0EC] text-[14px] focus:outline-none focus:border-[#3546FF]"
-            />
-          </div>
-          <div>
-            <label className="block text-[12px] font-medium text-[#8C8D9D] mb-1">
-              Customer GSTIN (optional)
-            </label>
-            <input
-              type="text"
-              value={custGstin}
-              onChange={(e) => setCustGstin(e.target.value.toUpperCase())}
-              placeholder="29XXXXX1234X1Z5"
-              className="w-full h-10 px-3 rounded-[10px] border border-[#DCE0EC] text-[14px] font-mono uppercase focus:outline-none focus:border-[#3546FF]"
-            />
-          </div>
-          <div className="flex items-center gap-2 pt-1">
-            {activeCart.customer && (
-              <button
-                type="button"
-                onClick={() => {
-                  setCustomer(null);
-                  setCustomerOpen(false);
-                }}
-                className="h-10 px-4 rounded-full border border-[#DCE0EC] text-[13px] font-medium text-[#E11D48]"
-              >
-                Remove
-              </button>
-            )}
+        <div className="space-y-3">
+          <div className="grid grid-cols-2 p-[3px] rounded-[10px] bg-[#F3F4FA]">
             <button
-              type="submit"
-              className="flex-1 h-10 rounded-full bg-[#3546FF] text-white text-[13.5px] font-semibold hover:bg-[#2838EB]"
+              type="button"
+              onClick={() => setCustomerTab('pick')}
+              className={`h-8 rounded-[8px] text-[12.5px] font-medium transition-all ${
+                customerTab === 'pick'
+                  ? 'bg-white text-[#20212B] shadow-xs'
+                  : 'text-[#6B6D7E]'
+              }`}
             >
-              Save customer
+              Saved ({customers.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setCustomerTab('new')}
+              className={`h-8 rounded-[8px] text-[12.5px] font-medium transition-all ${
+                customerTab === 'new'
+                  ? 'bg-white text-[#20212B] shadow-xs'
+                  : 'text-[#6B6D7E]'
+              }`}
+            >
+              + New customer
             </button>
           </div>
-        </form>
+
+          {customerTab === 'pick' ? (
+            <div className="space-y-2.5">
+              <div className="relative">
+                <Search className="w-4 h-4 text-[#6B6D7E] absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={customerQuery}
+                  onChange={(e) => setCustomerQuery(e.target.value)}
+                  placeholder="Search saved name or phone…"
+                  className="w-full h-10 pl-9 pr-3 rounded-[10px] border border-[#DCE0EC] text-[13.5px] focus:outline-none focus:border-[#3546FF]"
+                />
+              </div>
+
+              <div className="divide-y divide-[#ECEEF5] max-h-[240px] overflow-y-auto">
+                {filteredCustomers.map((c) => (
+                  <button
+                    key={c.id}
+                    type="button"
+                    onClick={() => handleSelectExistingCustomer(c)}
+                    className="w-full py-2.5 px-1.5 flex items-center justify-between gap-2 text-left hover:bg-[#F7F7FC] rounded-lg"
+                  >
+                    <div className="min-w-0">
+                      <p className="text-[13.5px] font-semibold text-[#20212B] truncate">
+                        {c.name}
+                      </p>
+                      <p className="text-[11.5px] text-[#6B6D7E] tabular-nums">
+                        {c.phone || 'No phone'}
+                        {c.totalBillsCount > 0 ? ` · ${c.totalBillsCount} bills` : ''}
+                      </p>
+                    </div>
+                    <span className="text-[12px] font-semibold text-[#3546FF] shrink-0">
+                      Select
+                    </span>
+                  </button>
+                ))}
+                {filteredCustomers.length === 0 && (
+                  <div className="py-6 text-center space-y-2">
+                    <p className="text-[13px] text-[#6B6D7E]">No saved customer found.</p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCustName(customerQuery.trim());
+                        setCustomerTab('new');
+                      }}
+                      className="text-[13px] font-semibold text-[#3546FF]"
+                    >
+                      + Create new customer
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {activeCart.customer && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCustomer(null);
+                    setCustomerOpen(false);
+                  }}
+                  className="w-full h-9 rounded-full border border-[#FECDD3] text-[#E11D48] text-[12.5px] font-medium"
+                >
+                  Remove selected customer
+                </button>
+              )}
+            </div>
+          ) : (
+            <form onSubmit={handleCreateAndAttachCustomer} className="space-y-3">
+              <div>
+                <label className="block text-[12px] font-medium text-[#6B6D7E] mb-1">
+                  Customer name
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={custName}
+                  onChange={(e) => setCustName(e.target.value)}
+                  placeholder="Customer full name"
+                  className="w-full h-10 px-3 rounded-[10px] border border-[#DCE0EC] text-[14px] focus:outline-none focus:border-[#3546FF]"
+                />
+              </div>
+              <div>
+                <label className="block text-[12px] font-medium text-[#6B6D7E] mb-1">
+                  Phone / WhatsApp (optional)
+                </label>
+                <input
+                  type="tel"
+                  value={custPhone}
+                  onChange={(e) => setCustPhone(e.target.value)}
+                  placeholder="9876543210"
+                  className="w-full h-10 px-3 rounded-[10px] border border-[#DCE0EC] text-[14px] focus:outline-none focus:border-[#3546FF]"
+                />
+              </div>
+              <div>
+                <label className="block text-[12px] font-medium text-[#6B6D7E] mb-1">
+                  Customer GSTIN (optional)
+                </label>
+                <input
+                  type="text"
+                  value={custGstin}
+                  onChange={(e) => setCustGstin(e.target.value.toUpperCase())}
+                  placeholder="29XXXXX1234X1Z5"
+                  className="w-full h-10 px-3 rounded-[10px] border border-[#DCE0EC] text-[14px] font-mono uppercase focus:outline-none focus:border-[#3546FF]"
+                />
+              </div>
+              <button
+                type="submit"
+                className="w-full h-10 rounded-full bg-[#3546FF] text-white text-[13.5px] font-semibold hover:bg-[#2838EB]"
+              >
+                Save &amp; attach to bill
+              </button>
+            </form>
+          )}
+        </div>
       </ModalSheet>
 
       {/* Add Charge Sheet */}
@@ -579,7 +691,7 @@ export const CartScreen: React.FC<CartScreenProps> = ({
       >
         <form onSubmit={handleAddCharge} className="space-y-3">
           <div>
-            <label className="block text-[12px] font-medium text-[#8C8D9D] mb-1">Label</label>
+            <label className="block text-[12px] font-medium text-[#6B6D7E] mb-1">Label</label>
             <input
               type="text"
               value={chargeLabel}
@@ -589,7 +701,7 @@ export const CartScreen: React.FC<CartScreenProps> = ({
             />
           </div>
           <div>
-            <label className="block text-[12px] font-medium text-[#8C8D9D] mb-1">
+            <label className="block text-[12px] font-medium text-[#6B6D7E] mb-1">
               Amount (₹)
             </label>
             <input
@@ -621,7 +733,7 @@ export const CartScreen: React.FC<CartScreenProps> = ({
       >
         <form onSubmit={handleSaveDiscount} className="space-y-3">
           <div>
-            <label className="block text-[12px] font-medium text-[#8C8D9D] mb-1">
+            <label className="block text-[12px] font-medium text-[#6B6D7E] mb-1">
               Discount amount (₹)
             </label>
             <input
@@ -652,7 +764,7 @@ export const CartScreen: React.FC<CartScreenProps> = ({
       >
         <form onSubmit={handleConfirmHold} className="space-y-3">
           <div>
-            <label className="block text-[12px] font-medium text-[#8C8D9D] mb-1">
+            <label className="block text-[12px] font-medium text-[#6B6D7E] mb-1">
               Reference note (optional)
             </label>
             <input
@@ -664,9 +776,7 @@ export const CartScreen: React.FC<CartScreenProps> = ({
             />
           </div>
           <div className="p-3 rounded-[10px] bg-[#F7F7FC] flex items-center justify-between text-[13px]">
-            <span className="text-[#5D5E6E]">
-              {cartTotals.totalUnitsCount} units in cart
-            </span>
+            <span className="text-[#5D5E6E]">{cartTotals.totalUnitsCount} units in cart</span>
             <span className="font-semibold text-[#20212B] tabular-nums">
               {formatINR(cartTotals.totalPaise)}
             </span>
@@ -680,7 +790,7 @@ export const CartScreen: React.FC<CartScreenProps> = ({
         </form>
       </ModalSheet>
 
-      {/* Estimate Sheet (Non-final quotation summary) */}
+      {/* Estimate Sheet */}
       <ModalSheet
         open={estimateOpen}
         title="Bill estimate"
@@ -689,7 +799,7 @@ export const CartScreen: React.FC<CartScreenProps> = ({
       >
         <div className="space-y-3">
           <div className="p-3 rounded-[12px] bg-[#F7F7FC] space-y-2">
-            <div className="flex items-center justify-between text-[12px] text-[#8C8D9D]">
+            <div className="flex items-center justify-between text-[12px] text-[#6B6D7E]">
               <span className="font-medium text-[#20212B]">{shopProfile.shopName}</span>
               <span className="inline-flex items-center gap-1">
                 <FileText className="w-3.5 h-3.5" />
@@ -698,7 +808,10 @@ export const CartScreen: React.FC<CartScreenProps> = ({
             </div>
             <div className="divide-y divide-[#ECEEF5]">
               {cartTotals.items.map((item) => (
-                <div key={item.productId} className="py-1.5 flex items-center justify-between gap-2 text-[13px]">
+                <div
+                  key={item.productId}
+                  className="py-1.5 flex items-center justify-between gap-2 text-[13px]"
+                >
                   <span className="text-[#20212B] truncate">
                     {item.name} × {item.quantity}
                   </span>
@@ -712,7 +825,7 @@ export const CartScreen: React.FC<CartScreenProps> = ({
               <span>Estimated Total</span>
               <span className="tabular-nums">{formatINR(cartTotals.totalPaise)}</span>
             </div>
-            <p className="text-[11.5px] text-[#8C8D9D]">
+            <p className="text-[11.5px] text-[#6B6D7E]">
               Selected method: {formatPaymentMethodLabel(activeCart.paymentMethod)}
               {cartTotals.totalTaxPaise > 0 && cartTotals.allTaxInclusive
                 ? ` · Includes ${formatINR(cartTotals.totalTaxPaise)} GST`

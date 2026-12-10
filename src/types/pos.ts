@@ -24,9 +24,33 @@ export interface Product {
   unit: string;
   hsnCode?: string;
   category?: string;
+  /** Current inventory count on hand (deducted automatically on sale, editable anytime) */
+  stockQty: number;
+  /** Threshold at or below which the product is highlighted as low stock */
+  lowStockThreshold?: number;
   /** Clearly flags demo fixture entries */
   isDemoFixture?: boolean;
   updatedAt: string;
+}
+
+export interface SavedCustomer {
+  id: string;
+  name: string;
+  phone: string;
+  gstin?: string;
+  address?: string;
+  notes?: string;
+  totalBillsCount: number;
+  totalSpentPaise: number;
+  updatedAt: string;
+}
+
+export interface GoogleSheetsConfig {
+  webAppUrl: string;
+  connected: boolean;
+  autoSync: boolean;
+  lastSyncedAt: string | null;
+  sheetTitle?: string;
 }
 
 export interface CartLine {
@@ -49,6 +73,7 @@ export interface AdditionalCharge {
 }
 
 export interface CustomerInfo {
+  id?: string;
   name: string;
   phone?: string;
   gstin?: string;
@@ -186,6 +211,7 @@ export type AppScreen =
   | 'invoice'
   | 'home'
   | 'catalogue'
+  | 'customers'
   | 'history'
   | 'held'
   | 'printer'

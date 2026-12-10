@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
+  <rect width="128" height="128" rx="30" fill="#3546FF"/>
+  <!-- Clean receipt silhouette with subtle notched bottom -->
+  <path d="M32 24C32 20.6863 34.6863 18 38 18H90C93.3137 18 96 20.6863 96 24V104L86 97.5L76 104L64 97.5L52 104L42 97.5L32 104V24Z" fill="#FFFFFF"/>
+  <!-- Stylized geometric K monogram in royal blue -->
+  <path d="M46 37H54.5V56.5L72.5 37H83L64.5 56.8L84 81H73L58.4 62.6L54.5 66.8V81H46V37Z" fill="#3546FF"/>
+  <!-- Subtle pale-lavender barcode accent strip at bottom of receipt -->
+  <rect x="46" y="87" width="6" height="4" rx="1.5" fill="#B8BFFF"/>
+  <rect x="55" y="87" width="12" height="4" rx="1.5" fill="#B8BFFF"/>
+  <rect x="70" y="87" width="5" height="4" rx="1.5" fill="#B8BFFF"/>
+  <rect x="78" y="87" width="6" height="4" rx="1.5" fill="#B8BFFF"/>
+</svg>

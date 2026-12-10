@@ -15,7 +15,7 @@ import {
 } from 'lucide-react';
 import { usePos } from '../../store/posStore';
 import { useBarcodeScanner } from '../../hooks/useBarcodeScanner';
-import { triggerScanFeedback } from '../../services/feedback';
+import { preloadScanAudio, triggerScanFeedback } from '../../services/feedback';
 import { formatINR, parseRupeesToPaise } from '../../utils/money';
 import { Product, TaxMode } from '../../types/pos';
 import { ProductBadge } from './ProductBadge';
@@ -24,7 +24,6 @@ import { ModalSheet } from './ModalSheet';
 interface ScannerScreenProps {
   onBack: () => void;
   onOpenCart: () => void;
-  /** External barcode injection hook (used by desktop test barcode strip) */
   externalBarcodeSignal?: { code: string; nonce: number } | null;
 }
 
@@ -57,10 +56,15 @@ export const ScannerScreen: React.FC<ScannerScreenProps> = ({
   const [newTaxRate, setNewTaxRate] = useState('5');
   const [newTaxMode, setNewTaxMode] = useState<TaxMode>('inclusive');
   const [newUnit, setNewUnit] = useState('pc');
+  const [newStock, setNewStock] = useState('20');
 
-  // Subtle ephemeral notice (torch unsupported, zoom changed, scanner mode toggled)
   const [toast, setToast] = useState<string | null>(null);
   const [scannerPausedBySingleMode, setScannerPausedBySingleMode] = useState(false);
+
+  // Preload attached MP3 scanner beep as soon as scanner opens
+  useEffect(() => {
+    preloadScanAudio();
+  }, []);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -93,12 +97,12 @@ export const ScannerScreen: React.FC<ScannerScreenProps> = ({
         setNewTaxRate('5');
         setNewTaxMode('inclusive');
         setNewUnit('pc');
+        setNewStock('20');
       }
     },
     [lookupProductByBarcode, addProductToCart, scannerSettings]
   );
 
-  // Support external barcode test trigger (from companion panel)
   useEffect(() => {
     if (externalBarcodeSignal?.code) {
       processBarcode(externalBarcodeSignal.code);
@@ -124,6 +128,7 @@ export const ScannerScreen: React.FC<ScannerScreenProps> = ({
   });
 
   const handleToggleScannerControl = () => {
+    preloadScanAudio();
     if (scannerPausedBySingleMode) {
       setScannerPausedBySingleMode(false);
       showToast('Scanner resumed');
@@ -187,6 +192,8 @@ export const ScannerScreen: React.FC<ScannerScreenProps> = ({
       taxRateBps: Math.round(Math.max(0, Math.min(28, ratePct)) * 100),
       taxMode: newTaxMode,
       unit: newUnit.trim() || 'pc',
+      stockQty: Math.max(0, parseInt(newStock, 10) || 0),
+      lowStockThreshold: 5,
       isDemoFixture: false,
     });
     addProductToCart(created, unknownBarcode);
@@ -202,7 +209,10 @@ export const ScannerScreen: React.FC<ScannerScreenProps> = ({
   });
 
   return (
-    <div className="flex flex-col h-full w-full bg-white select-none overflow-hidden">
+    <div
+      className="flex flex-col h-full w-full bg-white select-none overflow-hidden"
+      onPointerDown={() => preloadScanAudio()}
+    >
       {/* UPPER 62%: Live Rear-Camera Preview */}
       <div className="relative flex-[62] min-h-[58%] bg-[#12131A] overflow-hidden">
         <video
@@ -215,28 +225,26 @@ export const ScannerScreen: React.FC<ScannerScreenProps> = ({
           autoPlay
         />
 
-        {/* Subtle top contrast scrim for back chevron & "Scan" title */}
         <div
-          className="pointer-events-none absolute inset-x-0 top-0 h-20 bg-gradient-to-b from-black/55 via-black/20 to-transparent"
+          className="pointer-events-none absolute inset-x-0 top-0 h-24 bg-gradient-to-b from-black/60 via-black/25 to-transparent"
           aria-hidden="true"
         />
 
-        {/* Subtle bottom scrim behind the 4 circular translucent controls */}
         <div
           className="pointer-events-none absolute inset-x-0 bottom-0 h-28 bg-gradient-to-t from-black/60 via-black/25 to-transparent"
           aria-hidden="true"
         />
 
-        {/* Upper-left Back Chevron & "Scan" title */}
-        <div className="absolute top-0 left-0 right-0 pt-safe px-3 py-3 flex items-center justify-between z-10">
+        {/* Upper-left Back Chevron & "Scan" title — cleanly below Android status bar */}
+        <div className="absolute top-0 left-0 right-0 pt-[max(12px,env(safe-area-inset-top,0px))] px-3 pb-2 flex items-center justify-between z-10">
           <button
             type="button"
             onClick={onBack}
-            className="min-h-[40px] pr-3 pl-1 flex items-center gap-1 text-white active:opacity-75 transition-opacity"
+            className="min-h-[42px] pr-3 pl-1 flex items-center gap-1 text-white active:opacity-75 transition-opacity"
             aria-label="Back"
           >
-            <ChevronLeft className="w-[22px] h-[22px]" strokeWidth={2} />
-            <span className="text-[17px] font-medium tracking-[-0.01em]">Scan</span>
+            <ChevronLeft className="w-[22px] h-[22px]" strokeWidth={2.2} />
+            <span className="text-[17px] font-semibold tracking-[-0.01em]">Scan</span>
           </button>
 
           {scannerPausedBySingleMode && (
@@ -250,7 +258,6 @@ export const ScannerScreen: React.FC<ScannerScreenProps> = ({
           )}
         </div>
 
-        {/* Camera Fallback State (Permission denied / No camera / Initializing) */}
         {status !== 'active' && (
           <div className="absolute inset-0 flex flex-col items-center justify-center px-6 text-center z-0">
             {status === 'initializing' ? (
@@ -288,19 +295,17 @@ export const ScannerScreen: React.FC<ScannerScreenProps> = ({
           </div>
         )}
 
-        {/* Ephemeral subtle toast over camera when toggling controls */}
         {toast && (
-          <div className="absolute top-14 inset-x-0 flex justify-center px-4 z-20 pointer-events-none">
+          <div className="absolute top-16 inset-x-0 flex justify-center px-4 z-20 pointer-events-none">
             <div className="px-3 py-1.5 rounded-full bg-[#181924]/80 backdrop-blur-md text-white text-[12px] font-medium shadow-sm">
               {toast}
             </div>
           </div>
         )}
 
-        {/* Four evenly spaced circular translucent controls near the lower edge of the preview */}
+        {/* Four evenly spaced circular translucent controls near the lower edge */}
         <div className="absolute inset-x-0 bottom-3.5 px-5 z-10">
           <div className="grid grid-cols-4 gap-2 max-w-[340px] mx-auto">
-            {/* 1. Scanner */}
             <button
               type="button"
               onClick={handleToggleScannerControl}
@@ -320,7 +325,6 @@ export const ScannerScreen: React.FC<ScannerScreenProps> = ({
               </span>
             </button>
 
-            {/* 2. Type code */}
             <button
               type="button"
               onClick={() => setManualOpen(true)}
@@ -334,7 +338,6 @@ export const ScannerScreen: React.FC<ScannerScreenProps> = ({
               </span>
             </button>
 
-            {/* 3. Torch */}
             <button
               type="button"
               onClick={handleTorchClick}
@@ -358,7 +361,6 @@ export const ScannerScreen: React.FC<ScannerScreenProps> = ({
               </span>
             </button>
 
-            {/* 4. Zoom */}
             <button
               type="button"
               onClick={handleZoomClick}
@@ -381,23 +383,22 @@ export const ScannerScreen: React.FC<ScannerScreenProps> = ({
         </div>
       </div>
 
-      {/* LOWER 38%: Plain White Panel with Latest Added Product & Anchored Royal-Blue "View cart" Bar */}
+      {/* LOWER 38%: Plain White Panel */}
       <div className="flex-[38] bg-white flex flex-col justify-between px-4 pt-3.5 pb-safe min-h-[210px]">
-        {/* Top half of white panel: Empty before scanning, subtle "Added to cart" + latest item after scan */}
         <div className="flex-1 flex flex-col justify-start">
           {lastAdded ? (
             <div className="pt-0.5">
-              <p className="text-[11.5px] font-medium text-[#8C8D9D] mb-2">Added to cart</p>
+              <p className="text-[11.5px] font-medium text-[#6B6D7E] mb-2">Added to cart</p>
               <div className="flex items-center gap-3 py-1">
                 <ProductBadge name={lastAdded.product.name} size="md" variant="icon" />
                 <div className="min-w-0 flex-1">
-                  <p className="text-[14.5px] font-medium text-[#20212B] leading-snug truncate">
+                  <p className="text-[14.5px] font-semibold text-[#20212B] leading-snug truncate">
                     {lastAdded.product.name}
                   </p>
-                  <p className="text-[12px] text-[#8C8D9D] tabular-nums mt-0.5">
+                  <p className="text-[12px] text-[#6B6D7E] tabular-nums mt-0.5">
                     {lastAdded.quantityInCart > 1
                       ? `${lastAdded.quantityInCart} in cart · ${formatINR(lastAdded.product.pricePaise)} each`
-                      : lastAdded.product.unit}
+                      : `${lastAdded.product.unit} · Stock: ${lastAdded.product.stockQty ?? 0}`}
                   </p>
                 </div>
                 <span className="text-[14.5px] font-semibold text-[#20212B] tabular-nums shrink-0">
@@ -407,7 +408,7 @@ export const ScannerScreen: React.FC<ScannerScreenProps> = ({
             </div>
           ) : cartTotals.totalUnitsCount > 0 ? (
             <div className="pt-0.5">
-              <p className="text-[11.5px] font-medium text-[#8C8D9D] mb-2">Active cart</p>
+              <p className="text-[11.5px] font-medium text-[#6B6D7E] mb-2">Active cart</p>
               <p className="text-[13.5px] text-[#20212B]">
                 {cartTotals.totalUnitsCount}{' '}
                 {cartTotals.totalUnitsCount === 1 ? 'unit' : 'units'} ready · Scan next item
@@ -418,14 +419,13 @@ export const ScannerScreen: React.FC<ScannerScreenProps> = ({
           )}
         </div>
 
-        {/* Bottom anchored Royal-Blue rounded "View cart" pill bar */}
+        {/* Bottom anchored Royal-Blue "View cart" pill bar */}
         <div className="pt-2">
           <button
             type="button"
             onClick={onOpenCart}
             className="w-full h-[52px] rounded-full bg-[#3546FF] hover:bg-[#2838EB] active:bg-[#1F2ED6] text-white pl-4 pr-2 flex items-center justify-between transition-colors shadow-[0_6px_18px_-6px_rgba(53,70,255,0.45)]"
           >
-            {/* Left: Cart icon & compact item count indicator */}
             <span className="flex items-center gap-2 min-w-[76px]">
               <ShoppingCart className="w-[18px] h-[18px] text-white/95" strokeWidth={1.9} />
               <span className="text-[13px] font-medium text-white/95 tabular-nums whitespace-nowrap">
@@ -434,12 +434,10 @@ export const ScannerScreen: React.FC<ScannerScreenProps> = ({
               </span>
             </span>
 
-            {/* Center: View cart */}
             <span className="text-[14.5px] font-semibold tracking-[-0.01em] whitespace-nowrap">
               View cart
             </span>
 
-            {/* Right: Contrasting light amount capsule with chevron */}
             <span className="h-[36px] pl-3 pr-2 rounded-full bg-white text-[#20212B] flex items-center gap-1 shrink-0">
               <span className="text-[13.5px] font-semibold tabular-nums whitespace-nowrap">
                 {formatINR(cartTotals.totalPaise)}
@@ -450,7 +448,7 @@ export const ScannerScreen: React.FC<ScannerScreenProps> = ({
         </div>
       </div>
 
-      {/* Manual Barcode Entry Sheet ("Type code") */}
+      {/* Manual Barcode Entry Sheet */}
       <ModalSheet
         open={manualOpen}
         title="Enter barcode"
@@ -459,14 +457,14 @@ export const ScannerScreen: React.FC<ScannerScreenProps> = ({
       >
         <form onSubmit={handleManualSubmit} className="space-y-3">
           <div>
-            <label className="block text-[12px] font-medium text-[#8C8D9D] mb-1">
-              Barcode or test code
+            <label className="block text-[12px] font-medium text-[#6B6D7E] mb-1">
+              Product barcode
             </label>
             <input
               type="text"
               value={manualCode}
               onChange={(e) => setManualCode(e.target.value)}
-              placeholder="e.g. 2000000000501"
+              placeholder="Enter or scan barcode number"
               autoFocus
               className="w-full h-11 px-3.5 rounded-[10px] border border-[#DCE0EC] text-[14px] text-[#20212B] placeholder:text-[#8C8D9D] focus:outline-none focus:border-[#3546FF]"
             />
@@ -476,40 +474,48 @@ export const ScannerScreen: React.FC<ScannerScreenProps> = ({
             disabled={!manualCode.trim()}
             className="w-full h-11 rounded-full bg-[#3546FF] disabled:opacity-45 text-white text-[14px] font-semibold hover:bg-[#2838EB] transition-colors"
           >
-            Look up & add
+            Look up &amp; add
           </button>
         </form>
 
-        {/* Quick demo test barcodes for verification without physical printed packages */}
         <div className="mt-5 pt-3.5 border-t border-[#ECEEF5]">
-          <p className="text-[11.5px] font-medium text-[#8C8D9D] mb-2">
-            Demo test barcodes (GS1-200 fixtures)
+          <p className="text-[11.5px] font-medium text-[#6B6D7E] mb-2">
+            Quick pick from your products
           </p>
-          <div className="divide-y divide-[#ECEEF5]">
-            {products.slice(0, 5).map((p) => (
-              <button
-                key={p.id}
-                type="button"
-                onClick={() => {
-                  setManualOpen(false);
-                  processBarcode(p.barcode);
-                }}
-                className="w-full py-2.5 flex items-center justify-between gap-3 text-left hover:bg-[#F7F7FC] -mx-1 px-1 rounded-lg transition-colors"
-              >
-                <div className="min-w-0">
-                  <p className="text-[13.5px] font-medium text-[#20212B] truncate">{p.name}</p>
-                  <p className="text-[11.5px] font-mono text-[#8C8D9D]">{p.barcode}</p>
-                </div>
-                <span className="text-[13px] font-semibold text-[#3546FF] tabular-nums shrink-0">
-                  {formatINR(p.pricePaise)}
-                </span>
-              </button>
-            ))}
-          </div>
+          {products.length > 0 ? (
+            <div className="divide-y divide-[#ECEEF5]">
+              {products.slice(0, 5).map((p) => (
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() => {
+                    setManualOpen(false);
+                    processBarcode(p.barcode);
+                  }}
+                  className="w-full py-2.5 flex items-center justify-between gap-3 text-left hover:bg-[#F7F7FC] -mx-1 px-1 rounded-lg transition-colors"
+                >
+                  <div className="min-w-0">
+                    <p className="text-[13.5px] font-medium text-[#20212B] truncate">{p.name}</p>
+                    <p className="text-[11.5px] font-mono text-[#6B6D7E]">
+                      {p.barcode} · Stock: {p.stockQty ?? 0}
+                    </p>
+                  </div>
+                  <span className="text-[13px] font-semibold text-[#3546FF] tabular-nums shrink-0">
+                    {formatINR(p.pricePaise)}
+                  </span>
+                </button>
+              ))}
+            </div>
+          ) : (
+            <p className="py-3 text-[12.5px] text-[#6B6D7E] leading-snug">
+              No products saved yet. Type or scan a barcode above to create your first product, or
+              restore your list from Google Sheet.
+            </p>
+          )}
         </div>
       </ModalSheet>
 
-      {/* Unknown Barcode Sheet (Never invents product data) */}
+      {/* Unknown Barcode Sheet */}
       <ModalSheet
         open={Boolean(unknownBarcode)}
         title="Product not found"
@@ -527,11 +533,11 @@ export const ScannerScreen: React.FC<ScannerScreenProps> = ({
                 <p className="text-[14px] font-semibold text-[#20212B]">
                   Map to existing product
                 </p>
-                <p className="text-[12px] text-[#8C8D9D] mt-0.5">
+                <p className="text-[12px] text-[#6B6D7E] mt-0.5">
                   Attach this barcode to a catalogue item and add to cart
                 </p>
               </div>
-              <ChevronRight className="w-4 h-4 text-[#8C8D9D]" />
+              <ChevronRight className="w-4 h-4 text-[#6B6D7E]" />
             </button>
 
             <button
@@ -542,7 +548,7 @@ export const ScannerScreen: React.FC<ScannerScreenProps> = ({
               <div>
                 <p className="text-[14px] font-semibold">Create new product</p>
                 <p className="text-[12px] text-white/80 mt-0.5">
-                  Save name, price, and GST setting for this barcode
+                  Save name, price, stock, and GST setting for this barcode
                 </p>
               </div>
               <Plus className="w-4 h-4 text-white" />
@@ -553,7 +559,7 @@ export const ScannerScreen: React.FC<ScannerScreenProps> = ({
         {unknownMode === 'map' && (
           <div className="space-y-3">
             <div className="relative">
-              <Search className="w-4 h-4 text-[#8C8D9D] absolute left-3 top-1/2 -translate-y-1/2" />
+              <Search className="w-4 h-4 text-[#6B6D7E] absolute left-3 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
                 value={mapQuery}
@@ -572,7 +578,7 @@ export const ScannerScreen: React.FC<ScannerScreenProps> = ({
                 >
                   <div className="min-w-0">
                     <p className="text-[13.5px] font-medium text-[#20212B] truncate">{p.name}</p>
-                    <p className="text-[11.5px] text-[#8C8D9D]">{p.barcode}</p>
+                    <p className="text-[11.5px] text-[#6B6D7E]">{p.barcode}</p>
                   </div>
                   <span className="text-[13px] font-semibold text-[#20212B] tabular-nums shrink-0">
                     {formatINR(p.pricePaise)}
@@ -580,7 +586,7 @@ export const ScannerScreen: React.FC<ScannerScreenProps> = ({
                 </button>
               ))}
               {filteredMapProducts.length === 0 && (
-                <p className="py-6 text-center text-[13px] text-[#8C8D9D]">
+                <p className="py-6 text-center text-[13px] text-[#6B6D7E]">
                   No matching catalogue items.
                 </p>
               )}
@@ -598,7 +604,7 @@ export const ScannerScreen: React.FC<ScannerScreenProps> = ({
         {unknownMode === 'create' && (
           <form onSubmit={handleCreateProduct} className="space-y-3">
             <div>
-              <label className="block text-[12px] font-medium text-[#8C8D9D] mb-1">
+              <label className="block text-[12px] font-medium text-[#6B6D7E] mb-1">
                 Product name
               </label>
               <input
@@ -610,9 +616,9 @@ export const ScannerScreen: React.FC<ScannerScreenProps> = ({
                 className="w-full h-10 px-3 rounded-[10px] border border-[#DCE0EC] text-[13.5px] focus:outline-none focus:border-[#3546FF]"
               />
             </div>
-            <div className="grid grid-cols-2 gap-2.5">
+            <div className="grid grid-cols-3 gap-2">
               <div>
-                <label className="block text-[12px] font-medium text-[#8C8D9D] mb-1">
+                <label className="block text-[12px] font-medium text-[#6B6D7E] mb-1">
                   Price (₹)
                 </label>
                 <input
@@ -623,23 +629,33 @@ export const ScannerScreen: React.FC<ScannerScreenProps> = ({
                   value={newPrice}
                   onChange={(e) => setNewPrice(e.target.value)}
                   placeholder="0.00"
-                  className="w-full h-10 px-3 rounded-[10px] border border-[#DCE0EC] text-[13.5px] tabular-nums focus:outline-none focus:border-[#3546FF]"
+                  className="w-full h-10 px-2.5 rounded-[10px] border border-[#DCE0EC] text-[13.5px] tabular-nums focus:outline-none focus:border-[#3546FF]"
                 />
               </div>
               <div>
-                <label className="block text-[12px] font-medium text-[#8C8D9D] mb-1">Unit</label>
+                <label className="block text-[12px] font-medium text-[#6B6D7E] mb-1">Stock</label>
+                <input
+                  type="number"
+                  min="0"
+                  value={newStock}
+                  onChange={(e) => setNewStock(e.target.value)}
+                  className="w-full h-10 px-2.5 rounded-[10px] border border-[#DCE0EC] text-[13.5px] tabular-nums focus:outline-none focus:border-[#3546FF]"
+                />
+              </div>
+              <div>
+                <label className="block text-[12px] font-medium text-[#6B6D7E] mb-1">Unit</label>
                 <input
                   type="text"
                   value={newUnit}
                   onChange={(e) => setNewUnit(e.target.value)}
-                  placeholder="pc / pack"
-                  className="w-full h-10 px-3 rounded-[10px] border border-[#DCE0EC] text-[13.5px] focus:outline-none focus:border-[#3546FF]"
+                  placeholder="pc"
+                  className="w-full h-10 px-2.5 rounded-[10px] border border-[#DCE0EC] text-[13.5px] focus:outline-none focus:border-[#3546FF]"
                 />
               </div>
             </div>
             <div className="grid grid-cols-2 gap-2.5">
               <div>
-                <label className="block text-[12px] font-medium text-[#8C8D9D] mb-1">
+                <label className="block text-[12px] font-medium text-[#6B6D7E] mb-1">
                   GST rate (%)
                 </label>
                 <select
@@ -655,7 +671,7 @@ export const ScannerScreen: React.FC<ScannerScreenProps> = ({
                 </select>
               </div>
               <div>
-                <label className="block text-[12px] font-medium text-[#8C8D9D] mb-1">
+                <label className="block text-[12px] font-medium text-[#6B6D7E] mb-1">
                   Tax pricing
                 </label>
                 <select
@@ -680,7 +696,7 @@ export const ScannerScreen: React.FC<ScannerScreenProps> = ({
                 type="submit"
                 className="flex-1 h-10 rounded-full bg-[#3546FF] text-white text-[13.5px] font-semibold hover:bg-[#2838EB]"
               >
-                Save & add to cart
+                Save &amp; add to cart
               </button>
             </div>
           </form>

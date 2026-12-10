@@ -4,21 +4,24 @@ import {
   AdditionalCharge,
   BillingMode,
   CustomerInfo,
+  GoogleSheetsConfig,
   HeldCart,
   Invoice,
   PaymentMethod,
   PrinterConfig,
   Product,
+  SavedCustomer,
   ScannerSettings,
   ShopProfile,
 } from '../types/pos';
 import {
+  DEFAULT_GOOGLE_SHEETS_CONFIG,
   DEFAULT_PRINTER_CONFIG,
   DEFAULT_SCANNER_SETTINGS,
   DEFAULT_SHOP_PROFILE,
-  DEMO_PRODUCTS,
 } from '../data/demoCatalogue';
 import { calculateCartTotals, CartTotals } from '../utils/money';
+import { pushAllToGoogleSheet } from '../services/googleSheetsSync';
 
 const STORAGE_KEY = 'koshpos_on_device_state_v2';
 
@@ -26,12 +29,14 @@ interface PersistedState {
   version: 2;
   onboardingCompleted: boolean;
   products: Product[];
+  customers: SavedCustomer[];
   activeCart: ActiveCart;
   heldCarts: HeldCart[];
   invoices: Invoice[];
   shopProfile: ShopProfile;
   scannerSettings: ScannerSettings;
   printerConfig: PrinterConfig;
+  googleSheets: GoogleSheetsConfig;
 }
 
 function createEmptyCart(): ActiveCart {
@@ -50,13 +55,26 @@ function createInitialState(): PersistedState {
   return {
     version: 2,
     onboardingCompleted: false,
-    products: DEMO_PRODUCTS,
+    products: [],
+    customers: [],
     activeCart: createEmptyCart(),
     heldCarts: [],
     invoices: [],
     shopProfile: DEFAULT_SHOP_PROFILE,
     scannerSettings: DEFAULT_SCANNER_SETTINGS,
     printerConfig: DEFAULT_PRINTER_CONFIG,
+    googleSheets: DEFAULT_GOOGLE_SHEETS_CONFIG,
+  };
+}
+
+function normalizeProduct(p: Product): Product {
+  return {
+    ...p,
+    stockQty: typeof p.stockQty === 'number' && Number.isFinite(p.stockQty) ? Math.max(0, Math.round(p.stockQty)) : 20,
+    lowStockThreshold:
+      typeof p.lowStockThreshold === 'number' && Number.isFinite(p.lowStockThreshold)
+        ? Math.max(0, Math.round(p.lowStockThreshold))
+        : 5,
   };
 }
 
@@ -74,7 +92,10 @@ function loadPersistedState(): PersistedState {
     return {
       version: 2,
       onboardingCompleted: Boolean(parsed.onboardingCompleted),
-      products: Array.isArray(parsed.products) && parsed.products.length > 0 ? parsed.products : DEMO_PRODUCTS,
+      products: Array.isArray(parsed.products)
+        ? parsed.products.filter((p) => !p.isDemoFixture).map(normalizeProduct)
+        : [],
+      customers: Array.isArray(parsed.customers) ? parsed.customers : [],
       activeCart: parsed.activeCart
         ? {
             ...createEmptyCart(),
@@ -98,6 +119,10 @@ function loadPersistedState(): PersistedState {
         ...DEFAULT_PRINTER_CONFIG,
         ...(parsed.printerConfig || {}),
       },
+      googleSheets: {
+        ...DEFAULT_GOOGLE_SHEETS_CONFIG,
+        ...(parsed.googleSheets || {}),
+      },
     };
   } catch {
     return createInitialState();
@@ -117,6 +142,7 @@ interface PosContextValue {
   reopenOnboarding: () => void;
   products: Product[];
   catalogueById: Map<string, Product>;
+  customers: SavedCustomer[];
   activeCart: ActiveCart;
   cartTotals: CartTotals;
   heldCarts: HeldCart[];
@@ -124,15 +150,28 @@ interface PosContextValue {
   shopProfile: ShopProfile;
   scannerSettings: ScannerSettings;
   printerConfig: PrinterConfig;
+  googleSheets: GoogleSheetsConfig;
   lastAdded: LastAddedEvent | null;
   clearLastAdded: () => void;
 
-  // Product & barcode lookup
+  // Product, stock & barcode lookup
   lookupProductByBarcode: (barcode: string) => Product | undefined;
   addProduct: (product: Omit<Product, 'id' | 'updatedAt'>) => Product;
   updateProduct: (id: string, patch: Partial<Omit<Product, 'id'>>) => void;
+  adjustProductStock: (id: string, value: number, mode?: 'delta' | 'exact') => void;
   deleteProduct: (id: string) => void;
   mapBarcodeToProduct: (productId: string, barcode: string) => void;
+
+  // Saved customers directory
+  addSavedCustomer: (input: {
+    name: string;
+    phone?: string;
+    gstin?: string;
+    address?: string;
+    notes?: string;
+  }) => SavedCustomer;
+  updateSavedCustomer: (id: string, patch: Partial<Omit<SavedCustomer, 'id'>>) => void;
+  deleteSavedCustomer: (id: string) => void;
 
   // Cart mutations
   addProductToCart: (product: Product, scannedBarcode?: string) => void;
@@ -155,10 +194,12 @@ interface PosContextValue {
   // Invoice updates
   appendInvoiceHistory: (invoiceId: string, action: string, note?: string) => void;
 
-  // Settings
+  // Settings & Google Sheets sync
   updateShopProfile: (patch: Partial<ShopProfile>) => void;
   updateScannerSettings: (patch: Partial<ScannerSettings>) => void;
   updatePrinterConfig: (patch: Partial<PrinterConfig>) => void;
+  updateGoogleSheetsConfig: (patch: Partial<GoogleSheetsConfig>) => void;
+  applyCloudRestore: (data: { products?: Product[]; customers?: SavedCustomer[] }) => void;
   resetDemoFixtures: () => void;
 }
 
@@ -179,6 +220,36 @@ export const PosProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       // Storage quota errors shouldn't crash an active checkout flow
     }
   }, [state]);
+
+  const triggerBackgroundSheetSync = useCallback(
+    (
+      sheetsCfg: GoogleSheetsConfig,
+      products: Product[],
+      customers: SavedCustomer[],
+      singleInvoice?: Invoice
+    ) => {
+      if (!sheetsCfg.connected || !sheetsCfg.autoSync || !sheetsCfg.webAppUrl) return;
+      pushAllToGoogleSheet(sheetsCfg.webAppUrl, {
+        products,
+        customers,
+        singleInvoice,
+      })
+        .then((res) => {
+          if (res.ok) {
+            setState((prev) => ({
+              ...prev,
+              googleSheets: {
+                ...prev.googleSheets,
+                lastSyncedAt: new Date().toISOString(),
+                sheetTitle: res.sheetTitle || prev.googleSheets.sheetTitle,
+              },
+            }));
+          }
+        })
+        .catch(() => {});
+    },
+    []
+  );
 
   const catalogueById = useMemo(() => {
     const map = new Map<string, Product>();
@@ -208,58 +279,143 @@ export const PosProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [state.products]
   );
 
-  const addProduct = useCallback((input: Omit<Product, 'id' | 'updatedAt'>): Product => {
-    const created: Product = {
-      ...input,
-      id: `prod-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-      barcode: input.barcode.trim(),
-      updatedAt: new Date().toISOString(),
-    };
-    setState((prev) => ({
-      ...prev,
-      products: [created, ...prev.products],
-    }));
-    return created;
-  }, []);
+  const addProduct = useCallback(
+    (input: Omit<Product, 'id' | 'updatedAt'>): Product => {
+      const created: Product = normalizeProduct({
+        ...input,
+        id: `prod-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        barcode: input.barcode.trim(),
+        updatedAt: new Date().toISOString(),
+      });
+      setState((prev) => {
+        const nextProducts = [created, ...prev.products];
+        triggerBackgroundSheetSync(prev.googleSheets, nextProducts, prev.customers);
+        return { ...prev, products: nextProducts };
+      });
+      return created;
+    },
+    [triggerBackgroundSheetSync]
+  );
 
-  const updateProduct = useCallback((id: string, patch: Partial<Omit<Product, 'id'>>) => {
-    setState((prev) => ({
-      ...prev,
-      products: prev.products.map((p) =>
-        p.id === id ? { ...p, ...patch, updatedAt: new Date().toISOString() } : p
-      ),
-    }));
-  }, []);
+  const updateProduct = useCallback(
+    (id: string, patch: Partial<Omit<Product, 'id'>>) => {
+      setState((prev) => {
+        const nextProducts = prev.products.map((p) =>
+          p.id === id ? normalizeProduct({ ...p, ...patch, updatedAt: new Date().toISOString() }) : p
+        );
+        triggerBackgroundSheetSync(prev.googleSheets, nextProducts, prev.customers);
+        return { ...prev, products: nextProducts };
+      });
+    },
+    [triggerBackgroundSheetSync]
+  );
 
-  const deleteProduct = useCallback((id: string) => {
-    setState((prev) => ({
-      ...prev,
-      products: prev.products.filter((p) => p.id !== id),
-    }));
-  }, []);
+  const adjustProductStock = useCallback(
+    (id: string, value: number, mode: 'delta' | 'exact' = 'delta') => {
+      setState((prev) => {
+        const nextProducts = prev.products.map((p) => {
+          if (p.id !== id) return p;
+          const nextStock =
+            mode === 'delta' ? Math.max(0, (p.stockQty ?? 0) + Math.round(value)) : Math.max(0, Math.round(value));
+          return { ...p, stockQty: nextStock, updatedAt: new Date().toISOString() };
+        });
+        triggerBackgroundSheetSync(prev.googleSheets, nextProducts, prev.customers);
+        return { ...prev, products: nextProducts };
+      });
+    },
+    [triggerBackgroundSheetSync]
+  );
 
-  const mapBarcodeToProduct = useCallback((productId: string, rawBarcode: string) => {
-    const code = rawBarcode.trim();
-    if (!code) return;
-    setState((prev) => ({
-      ...prev,
-      products: prev.products.map((p) => {
-        if (p.id !== productId) return p;
-        const existingAlts = p.alternateBarcodes ?? [];
-        if (
-          p.barcode.toLowerCase() === code.toLowerCase() ||
-          existingAlts.some((a) => a.toLowerCase() === code.toLowerCase())
-        ) {
-          return p;
-        }
-        return {
-          ...p,
-          alternateBarcodes: [...existingAlts, code],
-          updatedAt: new Date().toISOString(),
-        };
-      }),
-    }));
-  }, []);
+  const deleteProduct = useCallback(
+    (id: string) => {
+      setState((prev) => {
+        const nextProducts = prev.products.filter((p) => p.id !== id);
+        triggerBackgroundSheetSync(prev.googleSheets, nextProducts, prev.customers);
+        return { ...prev, products: nextProducts };
+      });
+    },
+    [triggerBackgroundSheetSync]
+  );
+
+  const mapBarcodeToProduct = useCallback(
+    (productId: string, rawBarcode: string) => {
+      const code = rawBarcode.trim();
+      if (!code) return;
+      setState((prev) => {
+        const nextProducts = prev.products.map((p) => {
+          if (p.id !== productId) return p;
+          const existingAlts = p.alternateBarcodes ?? [];
+          if (
+            p.barcode.toLowerCase() === code.toLowerCase() ||
+            existingAlts.some((a) => a.toLowerCase() === code.toLowerCase())
+          ) {
+            return p;
+          }
+          return {
+            ...p,
+            alternateBarcodes: [...existingAlts, code],
+            updatedAt: new Date().toISOString(),
+          };
+        });
+        triggerBackgroundSheetSync(prev.googleSheets, nextProducts, prev.customers);
+        return { ...prev, products: nextProducts };
+      });
+    },
+    [triggerBackgroundSheetSync]
+  );
+
+  const addSavedCustomer = useCallback(
+    (input: {
+      name: string;
+      phone?: string;
+      gstin?: string;
+      address?: string;
+      notes?: string;
+    }): SavedCustomer => {
+      const created: SavedCustomer = {
+        id: `cust-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        name: input.name.trim(),
+        phone: (input.phone || '').trim(),
+        gstin: input.gstin?.trim() || undefined,
+        address: input.address?.trim() || undefined,
+        notes: input.notes?.trim() || undefined,
+        totalBillsCount: 0,
+        totalSpentPaise: 0,
+        updatedAt: new Date().toISOString(),
+      };
+      setState((prev) => {
+        const nextCustomers = [created, ...prev.customers];
+        triggerBackgroundSheetSync(prev.googleSheets, prev.products, nextCustomers);
+        return { ...prev, customers: nextCustomers };
+      });
+      return created;
+    },
+    [triggerBackgroundSheetSync]
+  );
+
+  const updateSavedCustomer = useCallback(
+    (id: string, patch: Partial<Omit<SavedCustomer, 'id'>>) => {
+      setState((prev) => {
+        const nextCustomers = prev.customers.map((c) =>
+          c.id === id ? { ...c, ...patch, updatedAt: new Date().toISOString() } : c
+        );
+        triggerBackgroundSheetSync(prev.googleSheets, prev.products, nextCustomers);
+        return { ...prev, customers: nextCustomers };
+      });
+    },
+    [triggerBackgroundSheetSync]
+  );
+
+  const deleteSavedCustomer = useCallback(
+    (id: string) => {
+      setState((prev) => {
+        const nextCustomers = prev.customers.filter((c) => c.id !== id);
+        triggerBackgroundSheetSync(prev.googleSheets, prev.products, nextCustomers);
+        return { ...prev, customers: nextCustomers };
+      });
+    },
+    [triggerBackgroundSheetSync]
+  );
 
   const addProductToCart = useCallback((product: Product, scannedBarcode?: string) => {
     let nextQty = 1;
@@ -526,22 +682,82 @@ export const PosProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       ],
     };
 
+    // Build quantity map for automatic stock deduction
+    const soldQtyMap = new Map<string, number>();
+    for (const item of totals.items) {
+      soldQtyMap.set(item.productId, (soldQtyMap.get(item.productId) || 0) + item.quantity);
+    }
+
     setLastAdded(null);
-    setState((prev) => ({
-      ...prev,
-      invoices: [invoice, ...prev.invoices],
-      activeCart: createEmptyCart(),
-      heldCarts: prev.activeCart.resumedFromHoldId
-        ? prev.heldCarts.filter((h) => h.id !== prev.activeCart.resumedFromHoldId)
-        : prev.heldCarts,
-      shopProfile: {
-        ...prev.shopProfile,
-        nextInvoiceSequence: prev.shopProfile.nextInvoiceSequence + 1,
-      },
-    }));
+    setState((prev) => {
+      // 1. Deduct stock from sold products
+      const nextProducts = prev.products.map((p) => {
+        const sold = soldQtyMap.get(p.id);
+        if (!sold) return p;
+        return {
+          ...p,
+          stockQty: Math.max(0, (p.stockQty ?? 0) - sold),
+          updatedAt: createdAt,
+        };
+      });
+
+      // 2. Auto-save or update customer spend & bill count
+      let nextCustomers = [...prev.customers];
+      const cartCust = prev.activeCart.customer;
+      if (cartCust?.name?.trim()) {
+        const matchIdx = nextCustomers.findIndex(
+          (c) =>
+            (cartCust.id && c.id === cartCust.id) ||
+            (cartCust.phone && c.phone && c.phone.replace(/\D/g, '') === cartCust.phone.replace(/\D/g, '')) ||
+            c.name.toLowerCase() === cartCust.name.trim().toLowerCase()
+        );
+        if (matchIdx >= 0) {
+          const existing = nextCustomers[matchIdx];
+          nextCustomers[matchIdx] = {
+            ...existing,
+            phone: cartCust.phone || existing.phone,
+            gstin: cartCust.gstin || existing.gstin,
+            totalBillsCount: existing.totalBillsCount + 1,
+            totalSpentPaise: existing.totalSpentPaise + totals.totalPaise,
+            updatedAt: createdAt,
+          };
+        } else {
+          nextCustomers = [
+            {
+              id: `cust-${nowMs}`,
+              name: cartCust.name.trim(),
+              phone: (cartCust.phone || '').trim(),
+              gstin: cartCust.gstin?.trim() || undefined,
+              totalBillsCount: 1,
+              totalSpentPaise: totals.totalPaise,
+              updatedAt: createdAt,
+            },
+            ...nextCustomers,
+          ];
+        }
+      }
+
+      // 3. Fire background Google Sheets sync if connected & auto-sync enabled
+      triggerBackgroundSheetSync(prev.googleSheets, nextProducts, nextCustomers, invoice);
+
+      return {
+        ...prev,
+        products: nextProducts,
+        customers: nextCustomers,
+        invoices: [invoice, ...prev.invoices],
+        activeCart: createEmptyCart(),
+        heldCarts: prev.activeCart.resumedFromHoldId
+          ? prev.heldCarts.filter((h) => h.id !== prev.activeCart.resumedFromHoldId)
+          : prev.heldCarts,
+        shopProfile: {
+          ...prev.shopProfile,
+          nextInvoiceSequence: prev.shopProfile.nextInvoiceSequence + 1,
+        },
+      };
+    });
 
     return invoice;
-  }, [state.activeCart, state.shopProfile, catalogueById]);
+  }, [state.activeCart, state.shopProfile, catalogueById, triggerBackgroundSheetSync]);
 
   const appendInvoiceHistory = useCallback((invoiceId: string, action: string, note?: string) => {
     const ts = new Date().toISOString();
@@ -587,6 +803,31 @@ export const PosProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }));
   }, []);
 
+  const updateGoogleSheetsConfig = useCallback((patch: Partial<GoogleSheetsConfig>) => {
+    setState((prev) => ({
+      ...prev,
+      googleSheets: { ...prev.googleSheets, ...patch },
+    }));
+  }, []);
+
+  const applyCloudRestore = useCallback(
+    (data: { products?: Product[]; customers?: SavedCustomer[] }) => {
+      setState((prev) => ({
+        ...prev,
+        products:
+          data.products && data.products.length > 0
+            ? data.products.map(normalizeProduct)
+            : prev.products,
+        customers: data.customers ? data.customers : prev.customers,
+        googleSheets: {
+          ...prev.googleSheets,
+          lastSyncedAt: new Date().toISOString(),
+        },
+      }));
+    },
+    []
+  );
+
   const resetDemoFixtures = useCallback(() => {
     setLastAdded(null);
     const fresh = createInitialState();
@@ -616,6 +857,7 @@ export const PosProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       reopenOnboarding,
       products: state.products,
       catalogueById,
+      customers: state.customers,
       activeCart: state.activeCart,
       cartTotals,
       heldCarts: state.heldCarts,
@@ -623,13 +865,18 @@ export const PosProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       shopProfile: state.shopProfile,
       scannerSettings: state.scannerSettings,
       printerConfig: state.printerConfig,
+      googleSheets: state.googleSheets,
       lastAdded,
       clearLastAdded,
       lookupProductByBarcode,
       addProduct,
       updateProduct,
+      adjustProductStock,
       deleteProduct,
       mapBarcodeToProduct,
+      addSavedCustomer,
+      updateSavedCustomer,
+      deleteSavedCustomer,
       addProductToCart,
       updateLineQuantity,
       removeCartLine,
@@ -648,6 +895,8 @@ export const PosProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       updateShopProfile,
       updateScannerSettings,
       updatePrinterConfig,
+      updateGoogleSheetsConfig,
+      applyCloudRestore,
       resetDemoFixtures,
     }),
     [
@@ -661,8 +910,12 @@ export const PosProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       lookupProductByBarcode,
       addProduct,
       updateProduct,
+      adjustProductStock,
       deleteProduct,
       mapBarcodeToProduct,
+      addSavedCustomer,
+      updateSavedCustomer,
+      deleteSavedCustomer,
       addProductToCart,
       updateLineQuantity,
       removeCartLine,
@@ -681,6 +934,8 @@ export const PosProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       updateShopProfile,
       updateScannerSettings,
       updatePrinterConfig,
+      updateGoogleSheetsConfig,
+      applyCloudRestore,
       resetDemoFixtures,
     ]
   );

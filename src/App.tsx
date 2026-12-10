@@ -7,10 +7,15 @@ import { CartScreen } from './components/pos/CartScreen';
 import { InvoiceDetailScreen } from './components/pos/InvoiceDetailScreen';
 import { HomeScreen } from './components/pos/HomeScreen';
 import { CatalogueScreen } from './components/pos/CatalogueScreen';
+import { CustomersScreen } from './components/pos/CustomersScreen';
 import { HistoryAndHeldScreen } from './components/pos/HistoryAndHeldScreen';
-import { PrinterAndSettingsScreen } from './components/pos/PrinterAndSettingsScreen';
+import {
+  PrinterAndSettingsScreen,
+  SettingsSection,
+} from './components/pos/PrinterAndSettingsScreen';
 import { DesktopCompanionPanel } from './components/pos/DesktopCompanionPanel';
 import { OnboardingGuide } from './components/pos/OnboardingGuide';
+import { AppLogo } from './components/pos/AppLogo';
 
 const PosAppWorkspace: React.FC = () => {
   const {
@@ -23,7 +28,7 @@ const PosAppWorkspace: React.FC = () => {
 
   const [screen, setScreen] = useState<AppScreen>('scan');
   const [activeInvoiceId, setActiveInvoiceId] = useState<string | null>(null);
-  const [settingsTab, setSettingsTab] = useState<'printer' | 'shop' | 'scanner'>('printer');
+  const [settingsTab, setSettingsTab] = useState<SettingsSection>('cloud');
   const [barcodeSignal, setBarcodeSignal] = useState<{ code: string; nonce: number } | null>(null);
 
   const activeInvoice: Invoice | null =
@@ -34,6 +39,11 @@ const PosAppWorkspace: React.FC = () => {
   const openInvoice = (invoice: Invoice) => {
     setActiveInvoiceId(invoice.id);
     setScreen('invoice');
+  };
+
+  const openCloudSync = () => {
+    setSettingsTab('cloud');
+    setScreen('settings');
   };
 
   const handleTriggerTestBarcode = (code: string) => {
@@ -90,6 +100,14 @@ const PosAppWorkspace: React.FC = () => {
           <CatalogueScreen
             onBack={() => setScreen('home')}
             onOpenCart={() => setScreen('cart')}
+            onOpenCloudSync={openCloudSync}
+          />
+        );
+      case 'customers':
+        return (
+          <CustomersScreen
+            onBack={() => setScreen('home')}
+            onOpenCloudSync={openCloudSync}
           />
         );
       case 'history':
@@ -135,6 +153,7 @@ const PosAppWorkspace: React.FC = () => {
             }}
             onOpenInvoice={openInvoice}
             onOpenGuide={reopenOnboarding}
+            onOpenCloudSync={openCloudSync}
           />
         );
     }
@@ -145,9 +164,7 @@ const PosAppWorkspace: React.FC = () => {
       {/* Desktop-only minimal workbench header (hidden on mobile so mobile is 100% full-bleed POS) */}
       <div className="hidden lg:flex shrink-0 h-[52px] bg-white border-b border-[#ECEEF5] px-6 items-center justify-between gap-6">
         <div className="flex items-center gap-2.5">
-          <span className="w-7 h-7 rounded-[8px] bg-[#3546FF] text-white text-[13px] font-bold flex items-center justify-center">
-            {(shopProfile.appName[0] || 'K').toUpperCase()}
-          </span>
+          <AppLogo size={28} />
           <span className="text-[15px] font-bold tracking-[-0.015em] text-[#20212B]">
             {shopProfile.appName}
           </span>
@@ -162,13 +179,17 @@ const PosAppWorkspace: React.FC = () => {
               { id: 'history', label: 'Invoices' },
               { id: 'home', label: 'Today' },
               { id: 'catalogue', label: 'Products' },
-              { id: 'printer', label: 'Printer' },
+              { id: 'customers', label: 'Customers' },
+              { id: 'settings', label: 'Cloud Sheet' },
             ] as Array<{ id: AppScreen; label: string }>
           ).map((item) => (
             <button
               key={item.id}
               type="button"
-              onClick={() => setScreen(item.id)}
+              onClick={() => {
+                if (item.id === 'settings') setSettingsTab('cloud');
+                setScreen(item.id);
+              }}
               className={`py-1 transition-colors whitespace-nowrap ${
                 screen === item.id || (item.id === 'history' && screen === 'invoice')
                   ? 'text-[#3546FF] font-semibold'
@@ -214,7 +235,10 @@ const PosAppWorkspace: React.FC = () => {
         open={!onboardingCompleted}
         onFinish={(goTo) => {
           completeOnboarding();
-          if (goTo === 'settings') {
+          if (goTo === 'cloud') {
+            setSettingsTab('cloud');
+            setScreen('settings');
+          } else if (goTo === 'settings') {
             setSettingsTab('printer');
             setScreen('printer');
           } else {

@@ -1,4 +1,7 @@
 import QRCode from 'qrcode';
+import { Capacitor } from '@capacitor/core';
+import { Filesystem, Directory } from '@capacitor/filesystem';
+import { Share } from '@capacitor/share';
 import { Invoice, PaperWidthMm } from '../types/pos';
 import {
   amountInWordsINR,
@@ -26,21 +29,16 @@ export async function generateUpiQrDataUrl(invoice: Invoice, width = 180): Promi
   }
 }
 
-/**
- * Renders the saved invoice into a crisp monochrome PNG thermal receipt image using Canvas.
- * Preserves exact invoice number, items, tax values, total, and recorded payment method.
- */
-export async function renderReceiptToPngBlob(
+async function renderReceiptCanvas(
   invoice: Invoice,
   paperWidthMm: PaperWidthMm = 58
-): Promise<Blob | null> {
+): Promise<HTMLCanvasElement | null> {
   const canvasWidth = paperWidthMm === 80 ? 576 : 420;
   const cols = paperWidthMm === 80 ? 44 : 32;
   const padX = 24;
   const lineHeight = 20;
   const qrDataUrl = await generateUpiQrDataUrl(invoice, 156);
 
-  // Measure lines before drawing
   type DrawOp =
     | { kind: 'center'; text: string; bold?: boolean; size?: number }
     | { kind: 'lr'; left: string; right: string; bold?: boolean; size?: number }
@@ -74,7 +72,11 @@ export async function renderReceiptToPngBlob(
   });
   ops.push({ kind: 'left', text: formatInvoiceTimestamp(invoice.createdAt), size: 11.5 });
   if (invoice.customer?.name) {
-    ops.push({ kind: 'left', text: `Customer: ${invoice.customer.name}`, size: 11.5 });
+    ops.push({
+      kind: 'left',
+      text: `Customer: ${invoice.customer.name}${invoice.customer.phone ? ` (${invoice.customer.phone})` : ''}`,
+      size: 11.5,
+    });
   }
   ops.push({ kind: 'hr', style: 'dashed' });
   ops.push({ kind: 'lr', left: 'ITEM', right: 'QTY x RATE    AMT', bold: true, size: 11.5 });
@@ -163,7 +165,6 @@ export async function renderReceiptToPngBlob(
     ops.push({ kind: 'center', text: fl, size: 12 });
   }
 
-  // Compute exact height
   let totalHeight = 32;
   for (const op of ops) {
     if (op.kind === 'hr') totalHeight += 14;
@@ -237,31 +238,133 @@ export async function renderReceiptToPngBlob(
     }
   }
 
+  return canvas;
+}
+
+export async function renderReceiptToDataUrl(
+  invoice: Invoice,
+  paperWidthMm: PaperWidthMm = 58
+): Promise<string | null> {
+  const canvas = await renderReceiptCanvas(invoice, paperWidthMm);
+  if (!canvas) return null;
+  return canvas.toDataURL('image/png');
+}
+
+export async function renderReceiptToPngBlob(
+  invoice: Invoice,
+  paperWidthMm: PaperWidthMm = 58
+): Promise<Blob | null> {
+  const canvas = await renderReceiptCanvas(invoice, paperWidthMm);
+  if (!canvas) return null;
   return new Promise((resolve) => {
     canvas.toBlob((blob) => resolve(blob), 'image/png');
   });
 }
 
+export function buildPlainReceiptText(invoice: Invoice): string {
+  const lines = [
+    `*${invoice.shopSnapshot.shopName}*`,
+    `Invoice: ${invoice.invoiceNumber}`,
+    `Date: ${formatInvoiceTimestamp(invoice.createdAt)}`,
+    invoice.customer?.name ? `Customer: ${invoice.customer.name}` : '',
+    '------------------------',
+    ...invoice.items.map(
+      (i) =>
+        `${i.name}\n  ${i.quantity} ${i.unit} × ₹${formatPlainAmount(i.unitPricePaise)} = ₹${formatPlainAmount(i.lineTotalPaise)}`
+    ),
+    '------------------------',
+    `*Total: ₹${formatPlainAmount(invoice.totalPaise)}*`,
+    `Payment: ${formatPaymentMethodLabel(invoice.paymentMethod)}`,
+    invoice.shopSnapshot.footerNote || 'Thank you!',
+  ].filter(Boolean);
+  return lines.join('\n');
+}
+
 /**
- * Shares the saved invoice receipt via the native platform share sheet (with PNG receipt image),
- * or falls back cleanly to downloading the PNG receipt file on desktop browsers without Web Share Files.
+ * Builds a direct WhatsApp share link pre-filled with the formatted bill
+ * (and customer's phone number when available).
+ */
+export function buildWhatsAppBillUrl(invoice: Invoice): string {
+  const text = encodeURIComponent(buildPlainReceiptText(invoice));
+  const rawPhone = (invoice.customer?.phone || '').replace(/\D/g, '');
+  if (rawPhone.length === 10) {
+    return `https://wa.me/91${rawPhone}?text=${text}`;
+  }
+  if (rawPhone.length > 10) {
+    return `https://wa.me/${rawPhone}?text=${text}`;
+  }
+  return `https://wa.me/?text=${text}`;
+}
+
+/**
+ * Shares the saved invoice receipt PNG image:
+ * - On Android APK (Capacitor): writes PNG to Cache via @capacitor/filesystem and opens the
+ *   native Android Share Sheet via @capacitor/share so the user can send the image directly to WhatsApp!
+ * - On Web browsers: uses Web Share API (files) -> Web Share API (text) -> PNG download fallback.
  */
 export async function shareSavedInvoiceReceipt(
   invoice: Invoice,
   paperWidthMm: PaperWidthMm
-): Promise<{ ok: boolean; method: 'native_share_file' | 'native_share_text' | 'download_png'; message: string }> {
+): Promise<{
+  ok: boolean;
+  method: 'capacitor_native_image' | 'native_share_file' | 'native_share_text' | 'download_png';
+  message: string;
+}> {
+  const fileName = `${invoice.invoiceNumber.replace(/[^a-zA-Z0-9_-]/g, '_')}-receipt.png`;
+  const plainSummary = buildPlainReceiptText(invoice);
+
+  // 1. Native Android / iOS Capacitor APK path — guaranteed WhatsApp image sharing!
+  if (Capacitor.isNativePlatform()) {
+    try {
+      const dataUrl = await renderReceiptToDataUrl(invoice, paperWidthMm);
+      if (dataUrl) {
+        const base64Data = dataUrl.split(',')[1];
+        const written = await Filesystem.writeFile({
+          path: fileName,
+          data: base64Data,
+          directory: Directory.Cache,
+        });
+        await Share.share({
+          title: `Receipt ${invoice.invoiceNumber}`,
+          text: `${invoice.shopSnapshot.shopName} — Invoice ${invoice.invoiceNumber} (₹${formatPlainAmount(invoice.totalPaise)})`,
+          files: [written.uri],
+          dialogTitle: 'Share receipt to WhatsApp or apps',
+        });
+        return {
+          ok: true,
+          method: 'capacitor_native_image',
+          message: 'Receipt image shared.',
+        };
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '';
+      if (msg.toLowerCase().includes('cancel')) {
+        return { ok: false, method: 'capacitor_native_image', message: 'Share cancelled.' };
+      }
+      // Fall back to Capacitor text share if file share fails
+      try {
+        await Share.share({
+          title: `Receipt ${invoice.invoiceNumber}`,
+          text: plainSummary,
+          dialogTitle: 'Share receipt',
+        });
+        return {
+          ok: true,
+          method: 'native_share_text',
+          message: 'Receipt text shared.',
+        };
+      } catch {
+        return {
+          ok: false,
+          method: 'capacitor_native_image',
+          message: 'Could not open Android share sheet. Use WhatsApp button below.',
+        };
+      }
+    }
+  }
+
+  // 2. Web Share API (Mobile Chrome / Safari)
   const blob = await renderReceiptToPngBlob(invoice, paperWidthMm);
-  const fileName = `${invoice.invoiceNumber}-receipt.png`;
-
-  const plainSummary = [
-    `${invoice.shopSnapshot.shopName} — Invoice ${invoice.invoiceNumber}`,
-    formatInvoiceTimestamp(invoice.createdAt),
-    ...invoice.items.map(
-      (i) => `${i.name} (${i.quantity} × ₹${formatPlainAmount(i.unitPricePaise)}) = ₹${formatPlainAmount(i.lineTotalPaise)}`
-    ),
-    `Total: ₹${formatPlainAmount(invoice.totalPaise)} (${formatPaymentMethodLabel(invoice.paymentMethod)})`,
-  ].join('\n');
-
   if (blob && typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
     const file = new File([blob], fileName, { type: 'image/png' });
     const canShareFiles =
@@ -303,7 +406,7 @@ export async function shareSavedInvoiceReceipt(
     }
   }
 
-  // Fallback: trigger PNG download so user immediately gets a crisp shareable receipt image
+  // 3. Desktop Browser Fallback: direct PNG download
   if (blob) {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');

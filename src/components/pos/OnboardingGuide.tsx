@@ -3,22 +3,24 @@ import {
   ArrowLeft,
   ArrowRight,
   Check,
+  Cloud,
   Printer,
-  ScanBarcode,
   ShoppingCart,
   Store,
   X,
 } from 'lucide-react';
 import { usePos } from '../../store/posStore';
+import { AppLogo } from './AppLogo';
 
 interface OnboardingGuideProps {
   open: boolean;
-  onFinish: (goTo: 'scan' | 'settings') => void;
+  onFinish: (goTo: 'scan' | 'settings' | 'cloud') => void;
 }
 
 /**
  * First-time quick start guide shown on initial app launch (and replayable from Home/Settings).
- * Styled strictly in the reference white-and-royal-blue compact design language.
+ * Features the custom KoshPOS brand logo and guides setup of scanning, stock, customers,
+ * thermal printing, WhatsApp receipt sharing, and Google Sheet cloud backup.
  */
 export const OnboardingGuide: React.FC<OnboardingGuideProps> = ({ open, onFinish }) => {
   const { shopProfile, updateShopProfile } = usePos();
@@ -30,7 +32,7 @@ export const OnboardingGuide: React.FC<OnboardingGuideProps> = ({ open, onFinish
 
   const totalSteps = 4;
 
-  const handleComplete = (target: 'scan' | 'settings' = 'scan') => {
+  const handleComplete = (target: 'scan' | 'settings' | 'cloud' = 'scan') => {
     if (shopName.trim()) {
       updateShopProfile({
         shopName: shopName.trim(),
@@ -51,7 +53,10 @@ export const OnboardingGuide: React.FC<OnboardingGuideProps> = ({ open, onFinish
       <div className="w-full max-w-[384px] bg-white rounded-[20px] border border-[#ECEEF5] shadow-[0_20px_50px_-18px_rgba(20,21,34,0.3)] overflow-hidden flex flex-col">
         {/* Top Progress Bar & Skip */}
         <div className="px-4 pt-4 pb-2 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-1.5 flex-1" aria-label={`Step ${step + 1} of ${totalSteps}`}>
+          <div
+            className="flex items-center gap-1.5 flex-1"
+            aria-label={`Step ${step + 1} of ${totalSteps}`}
+          >
             {Array.from({ length: totalSteps }).map((_, idx) => (
               <span
                 key={idx}
@@ -64,7 +69,7 @@ export const OnboardingGuide: React.FC<OnboardingGuideProps> = ({ open, onFinish
           <button
             type="button"
             onClick={() => handleComplete('scan')}
-            className="text-[12.5px] font-medium text-[#8C8D9D] hover:text-[#20212B] px-1.5 py-1 flex items-center gap-1 shrink-0"
+            className="text-[12.5px] font-medium text-[#6B6D7E] hover:text-[#20212B] px-1.5 py-1 flex items-center gap-1 shrink-0"
           >
             <span>Skip</span>
             <X className="w-3.5 h-3.5" />
@@ -75,16 +80,19 @@ export const OnboardingGuide: React.FC<OnboardingGuideProps> = ({ open, onFinish
         <div className="px-5 pt-3 pb-5">
           {step === 0 && (
             <div>
-              <div className="w-11 h-11 rounded-[12px] bg-[#ECECFA] text-[#3546FF] flex items-center justify-center mb-3.5">
-                <ScanBarcode className="w-6 h-6" strokeWidth={1.8} />
+              <div className="flex items-center gap-3 mb-3.5">
+                <AppLogo size={46} />
+                <div>
+                  <p className="text-[11.5px] font-semibold text-[#3546FF]">Step 1 of 4</p>
+                  <p className="text-[14px] font-semibold text-[#20212B]">{shopProfile.appName}</p>
+                </div>
               </div>
-              <p className="text-[11.5px] font-semibold text-[#3546FF]">Step 1 of 4</p>
-              <h2 className="text-[19px] font-semibold text-[#20212B] tracking-[-0.015em] mt-1">
+              <h2 className="text-[19px] font-semibold text-[#20212B] tracking-[-0.015em]">
                 Scan barcodes to add items
               </h2>
               <p className="text-[13.5px] text-[#5D5E6E] mt-2 leading-[1.5]">
                 Point your rear camera at packaged products to add them straight to the active
-                cart. The camera stays open while you scan.
+                cart with an instant scanner beep.
               </p>
 
               <div className="mt-4 space-y-2 bg-[#F7F7FC] rounded-[12px] p-3 text-[12.5px] text-[#20212B]">
@@ -97,7 +105,7 @@ export const OnboardingGuide: React.FC<OnboardingGuideProps> = ({ open, onFinish
                 <div className="flex items-start gap-2">
                   <Check className="w-4 h-4 text-[#3546FF] shrink-0 mt-0.5" strokeWidth={2.2} />
                   <span>
-                    Unknown barcodes open a prompt to map or create a new catalogue item.
+                    Unknown barcodes let you create a product with initial stock right away.
                   </span>
                 </div>
                 <div className="flex items-start gap-2">
@@ -117,25 +125,25 @@ export const OnboardingGuide: React.FC<OnboardingGuideProps> = ({ open, onFinish
               </div>
               <p className="text-[11.5px] font-semibold text-[#3546FF]">Step 2 of 4</p>
               <h2 className="text-[19px] font-semibold text-[#20212B] tracking-[-0.015em] mt-1">
-                Adjust cart, hold, or charge
+                Pick customers, track stock &amp; charge
               </h2>
               <p className="text-[13.5px] text-[#5D5E6E] mt-2 leading-[1.5]">
-                Tap the blue <strong>View cart</strong> bar to review quantities, switch between
-                Retail and Invoice modes, or add an optional customer and extra charges.
+                Tap <strong>View cart</strong> to adjust quantities, pick a saved customer in one
+                tap, or hold a draft bill.
               </p>
 
               <div className="mt-4 space-y-2 bg-[#F7F7FC] rounded-[12px] p-3 text-[12.5px] text-[#20212B]">
                 <div className="flex items-start gap-2">
                   <Check className="w-4 h-4 text-[#3546FF] shrink-0 mt-0.5" strokeWidth={2.2} />
                   <span>
-                    Tap <strong>Hold</strong> to park an unfinished bill and serve the next buyer.
+                    New customer details auto-save to <strong>Customers</strong> so you never type
+                    them twice.
                   </span>
                 </div>
                 <div className="flex items-start gap-2">
                   <Check className="w-4 h-4 text-[#3546FF] shrink-0 mt-0.5" strokeWidth={2.2} />
                   <span>
-                    Select <strong>Cash</strong>, <strong>Card</strong>, or <strong>UPI / QR</strong>{' '}
-                    and tap <strong>Charge</strong> to finalize.
+                    Product stock deducts automatically after every sale and can be edited anytime.
                   </span>
                 </div>
                 <div className="flex items-start gap-2">
@@ -153,30 +161,32 @@ export const OnboardingGuide: React.FC<OnboardingGuideProps> = ({ open, onFinish
               </div>
               <p className="text-[11.5px] font-semibold text-[#3546FF]">Step 3 of 4</p>
               <h2 className="text-[19px] font-semibold text-[#20212B] tracking-[-0.015em] mt-1">
-                Print thermal receipts or share
+                Print, share on WhatsApp &amp; backup
               </h2>
               <p className="text-[13.5px] text-[#5D5E6E] mt-2 leading-[1.5]">
-                Every finalized bill is saved persistently on your device and opens an invoice
-                page ready for 58mm or 80mm thermal printing and PNG sharing.
+                Print 58mm/80mm receipts, share receipt images directly to WhatsApp, and back up
+                all products, stock, and customers to Google Sheets.
               </p>
 
               <div className="mt-4 space-y-2 bg-[#F7F7FC] rounded-[12px] p-3 text-[12.5px] text-[#20212B]">
                 <div className="flex items-start gap-2">
                   <Check className="w-4 h-4 text-[#3546FF] shrink-0 mt-0.5" strokeWidth={2.2} />
                   <span>
-                    Supports System Print, Bluetooth BLE ESC/POS, and Serial ESC/POS adapters.
+                    Tap <strong>Share receipt</strong> on any invoice to send the PNG bill via
+                    WhatsApp.
                   </span>
                 </div>
                 <div className="flex items-start gap-2">
                   <Check className="w-4 h-4 text-[#3546FF] shrink-0 mt-0.5" strokeWidth={2.2} />
                   <span>
-                    Add your merchant UPI ID in Shop Settings to print real payment QRs.
+                    Connect your own <strong>Google Sheet</strong> with copy-paste Apps Script code
+                    so data restores anytime.
                   </span>
                 </div>
                 <div className="flex items-start gap-2">
                   <Check className="w-4 h-4 text-[#3546FF] shrink-0 mt-0.5" strokeWidth={2.2} />
                   <span>
-                    Reprint any bill later from <strong>Invoices</strong> without duplicating sales.
+                    Supports System Print, Bluetooth BLE ESC/POS, and Serial ESC/POS printers.
                   </span>
                 </div>
               </div>
@@ -193,13 +203,13 @@ export const OnboardingGuide: React.FC<OnboardingGuideProps> = ({ open, onFinish
                 Set up your counter
               </h2>
               <p className="text-[13px] text-[#5D5E6E] mt-1.5 leading-[1.45]">
-                Confirm the shop name printed on receipts. You can update GSTIN, UPI ID, and
-                printer settings anytime from Settings.
+                Confirm the shop name printed on receipts. You can connect Google Sheets, UPI ID,
+                and printer settings anytime from Settings.
               </p>
 
               <div className="mt-4 space-y-3">
                 <div>
-                  <label className="block text-[12px] font-medium text-[#8C8D9D] mb-1">
+                  <label className="block text-[12px] font-medium text-[#6B6D7E] mb-1">
                     Shop name
                   </label>
                   <input
@@ -211,7 +221,7 @@ export const OnboardingGuide: React.FC<OnboardingGuideProps> = ({ open, onFinish
                   />
                 </div>
                 <div>
-                  <label className="block text-[12px] font-medium text-[#8C8D9D] mb-1">
+                  <label className="block text-[12px] font-medium text-[#6B6D7E] mb-1">
                     Operator name
                   </label>
                   <input
@@ -228,7 +238,7 @@ export const OnboardingGuide: React.FC<OnboardingGuideProps> = ({ open, onFinish
         </div>
 
         {/* Footer Navigation */}
-        <div className="px-5 py-3.5 border-t border-[#ECEEF5] bg-[#FAFAFD] flex items-center justify-between gap-2.5">
+        <div className="px-5 py-3.5 border-t border-[#ECEEF5] bg-[#FAFAFD] flex items-center justify-between gap-2">
           {step > 0 ? (
             <button
               type="button"
@@ -239,7 +249,7 @@ export const OnboardingGuide: React.FC<OnboardingGuideProps> = ({ open, onFinish
               Back
             </button>
           ) : (
-            <span className="text-[12px] text-[#8C8D9D]">1 / {totalSteps}</span>
+            <span className="text-[12px] text-[#6B6D7E]">1 / {totalSteps}</span>
           )}
 
           {step < totalSteps - 1 ? (
@@ -255,15 +265,16 @@ export const OnboardingGuide: React.FC<OnboardingGuideProps> = ({ open, onFinish
             <div className="flex items-center gap-2">
               <button
                 type="button"
-                onClick={() => handleComplete('settings')}
-                className="h-10 px-3.5 rounded-full bg-white border border-[#DCE0EC] text-[#20212B] text-[13px] font-medium hover:bg-[#F3F4FA] whitespace-nowrap"
+                onClick={() => handleComplete('cloud')}
+                className="h-10 px-3 rounded-full bg-white border border-[#DCE0EC] text-[#20212B] text-[12.5px] font-medium inline-flex items-center gap-1 hover:bg-[#F3F4FA] whitespace-nowrap"
               >
-                Printer setup
+                <Cloud className="w-3.5 h-3.5 text-[#3546FF]" />
+                Sheet setup
               </button>
               <button
                 type="button"
                 onClick={() => handleComplete('scan')}
-                className="h-10 px-5 rounded-full bg-[#3546FF] hover:bg-[#2838EB] text-white text-[13.5px] font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
+                className="h-10 px-4 rounded-full bg-[#3546FF] hover:bg-[#2838EB] text-white text-[13px] font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
               >
                 Start billing
               </button>

@@ -44,24 +44,26 @@ export const HistoryAndHeldScreen: React.FC<HistoryAndHeldScreenProps> = ({
 
   return (
     <div className="flex flex-col h-full w-full bg-white overflow-hidden">
-      <header className="shrink-0 pt-safe bg-white border-b border-[#ECEEF5] px-3 h-[54px] flex items-center justify-between gap-2">
-        <div className="flex items-center gap-1 min-w-0">
-          <button
-            type="button"
-            onClick={onBack}
-            className="min-h-[40px] min-w-[36px] -ml-1 flex items-center justify-center text-[#20212B]"
-            aria-label="Back"
-          >
-            <ChevronLeft className="w-[22px] h-[22px]" strokeWidth={2} />
-          </button>
-          <h1 className="text-[17px] font-semibold text-[#20212B] truncate">
-            {tab === 'history' ? 'Sales history' : 'Held bills'}
-          </h1>
+      <header className="shrink-0 bg-white border-b border-[#ECEEF5] pt-[env(safe-area-inset-top,0px)]">
+        <div className="px-3 h-[54px] flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1 min-w-0">
+            <button
+              type="button"
+              onClick={onBack}
+              className="min-h-[40px] min-w-[36px] -ml-1 flex items-center justify-center text-[#20212B]"
+              aria-label="Back"
+            >
+              <ChevronLeft className="w-[22px] h-[22px]" strokeWidth={2} />
+            </button>
+            <h1 className="text-[17px] font-semibold text-[#20212B] truncate">
+              {tab === 'history' ? 'Sales history' : 'Held bills'}
+            </h1>
+          </div>
         </div>
       </header>
 
       {/* Segmented Tabs */}
-      <div className="px-4 py-2.5 border-b border-[#ECEEF5] space-y-2.5">
+      <div className="px-4 py-2.5 border-b border-[#ECEEF5] space-y-2.5 shrink-0">
         <div className="grid grid-cols-2 p-[3px] rounded-[10px] bg-[#F3F4FA]">
           <button
             type="button"
@@ -69,7 +71,7 @@ export const HistoryAndHeldScreen: React.FC<HistoryAndHeldScreenProps> = ({
             className={`h-[32px] rounded-[8px] text-[13px] font-medium transition-all ${
               tab === 'history'
                 ? 'bg-white text-[#20212B] shadow-[0_1px_2px_rgba(16,18,35,0.08)]'
-                : 'text-[#8C8D9D]'
+                : 'text-[#6B6D7E]'
             }`}
           >
             Invoices ({invoices.length})
@@ -80,7 +82,7 @@ export const HistoryAndHeldScreen: React.FC<HistoryAndHeldScreenProps> = ({
             className={`h-[32px] rounded-[8px] text-[13px] font-medium transition-all ${
               tab === 'held'
                 ? 'bg-white text-[#20212B] shadow-[0_1px_2px_rgba(16,18,35,0.08)]'
-                : 'text-[#8C8D9D]'
+                : 'text-[#6B6D7E]'
             }`}
           >
             Held ({heldCarts.length})
@@ -89,7 +91,7 @@ export const HistoryAndHeldScreen: React.FC<HistoryAndHeldScreenProps> = ({
 
         {tab === 'history' && (
           <div className="relative">
-            <Search className="w-4 h-4 text-[#8C8D9D] absolute left-3 top-1/2 -translate-y-1/2" />
+            <Search className="w-4 h-4 text-[#6B6D7E] absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               value={query}
@@ -117,7 +119,7 @@ export const HistoryAndHeldScreen: React.FC<HistoryAndHeldScreenProps> = ({
                     {inv.invoiceNumber}
                     {inv.customer?.name ? ` · ${inv.customer.name}` : ''}
                   </p>
-                  <p className="text-[12px] text-[#8C8D9D] truncate mt-0.5">
+                  <p className="text-[12px] text-[#6B6D7E] truncate mt-0.5">
                     {formatPaymentMethodLabel(inv.paymentMethod)} · {inv.totalUnitsCount}{' '}
                     {inv.totalUnitsCount === 1 ? 'unit' : 'units'} ·{' '}
                     {formatInvoiceTimestamp(inv.createdAt)}
@@ -127,12 +129,12 @@ export const HistoryAndHeldScreen: React.FC<HistoryAndHeldScreenProps> = ({
                   <span className="text-[14px] font-semibold text-[#20212B] tabular-nums">
                     {formatINR(inv.totalPaise)}
                   </span>
-                  <ChevronRight className="w-4 h-4 text-[#8C8D9D]" />
+                  <ChevronRight className="w-4 h-4 text-[#6B6D7E]" />
                 </div>
               </button>
             ))}
             {filteredInvoices.length === 0 && (
-              <p className="py-12 text-center text-[13px] text-[#8C8D9D]">
+              <p className="py-12 text-center text-[13px] text-[#6B6D7E]">
                 No invoices recorded yet.
               </p>
             )}
@@ -147,7 +149,7 @@ export const HistoryAndHeldScreen: React.FC<HistoryAndHeldScreenProps> = ({
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
                     <p className="text-[14px] font-semibold text-[#20212B] truncate">{h.label}</p>
-                    <p className="text-[12px] text-[#8C8D9D] mt-0.5">
+                    <p className="text-[12px] text-[#6B6D7E] mt-0.5">
                       {h.itemCount} {h.itemCount === 1 ? 'unit' : 'units'} · Held{' '}
                       {formatInvoiceTimestamp(h.heldAt)}
                     </p>
@@ -168,7 +170,7 @@ export const HistoryAndHeldScreen: React.FC<HistoryAndHeldScreenProps> = ({
                   <button
                     type="button"
                     onClick={() => deleteHeldCart(h.id)}
-                    className="w-9 h-9 rounded-full bg-white border border-[#ECEEF5] text-[#8C8D9D] hover:text-[#E11D48] flex items-center justify-center"
+                    className="w-9 h-9 rounded-full bg-white border border-[#ECEEF5] text-[#6B6D7E] hover:text-[#E11D48] flex items-center justify-center"
                     aria-label={`Delete held bill ${h.label}`}
                   >
                     <Trash2 className="w-4 h-4" />
@@ -182,7 +184,7 @@ export const HistoryAndHeldScreen: React.FC<HistoryAndHeldScreenProps> = ({
                   <PauseCircle className="w-5 h-5" />
                 </div>
                 <p className="text-[14px] font-medium text-[#20212B]">No held bills</p>
-                <p className="text-[12.5px] text-[#8C8D9D] mt-1 max-w-[230px]">
+                <p className="text-[12.5px] text-[#6B6D7E] mt-1 max-w-[230px]">
                   Tap Hold on the Cart screen to park a draft bill and serve the next customer.
                 </p>
               </div>
