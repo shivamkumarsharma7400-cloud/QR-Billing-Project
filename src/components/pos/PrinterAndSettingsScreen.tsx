@@ -11,7 +11,9 @@ import {
   CloudUpload,
   Copy,
   Download,
+  LayoutGrid,
   Link2,
+  Plus,
   Printer,
   RotateCcw,
   ScanBarcode,
@@ -23,6 +25,11 @@ import { Capacitor } from '@capacitor/core';
 import { Directory, Filesystem } from '@capacitor/filesystem';
 import { Share } from '@capacitor/share';
 import { AppLogo } from './AppLogo';
+import {
+  computeTodayWidgetSales,
+  requestPinAndroidWidget,
+  WidgetKind,
+} from '../../services/androidWidgets';
 import { usePos } from '../../store/posStore';
 import { PaperWidthMm, PrinterAdapterKind } from '../../types/pos';
 import {
@@ -81,6 +88,18 @@ export const PrinterAndSettingsScreen: React.FC<PrinterAndSettingsScreenProps> =
   const [showScriptCode, setShowScriptCode] = useState(false);
   const [cloudBusy, setCloudBusy] = useState<'connect' | 'push' | 'pull' | null>(null);
   const [cloudStatus, setCloudStatus] = useState<{ ok: boolean; text: string } | null>(null);
+  const [widgetNotice, setWidgetNotice] = useState<{ ok: boolean; text: string } | null>(null);
+  const [pinningWidget, setPinningWidget] = useState<WidgetKind | null>(null);
+
+  const todayWidgetStats = computeTodayWidgetSales(invoices);
+
+  const handlePinWidget = async (type: WidgetKind) => {
+    setPinningWidget(type);
+    setWidgetNotice(null);
+    const res = await requestPinAndroidWidget(type);
+    setPinningWidget(null);
+    setWidgetNotice({ ok: res.ok, text: res.message });
+  };
 
   useEffect(() => {
     setSection(initialSection);
@@ -807,6 +826,103 @@ export const PrinterAndSettingsScreen: React.FC<PrinterAndSettingsScreenProps> =
                 }}
                 className="w-full h-10 px-3 rounded-[10px] border border-[#DCE0EC] text-[13.5px] focus:outline-none focus:border-[#3546FF]"
               />
+            </div>
+
+            {/* Android Home Screen Widgets (Today's Sales & Scan Product) */}
+            <div className="p-3.5 rounded-[14px] bg-[#F7F7FC] border border-[#ECEEF5] space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <LayoutGrid className="w-4 h-4 text-[#3546FF]" />
+                  <p className="text-[13.5px] font-semibold text-[#20212B]">
+                    Android Home Screen Widgets
+                  </p>
+                </div>
+                <span className="text-[11px] font-medium text-[#3546FF]">2 widgets</span>
+              </div>
+              <p className="text-[11.5px] text-[#6B6D7E] leading-snug">
+                Place live widgets right on your phone&apos;s home screen for instant sales
+                visibility and one-tap product scanning.
+              </p>
+
+              {/* Widget 1 Preview: Today's Sales (Total + Cash + UPI) */}
+              <div className="rounded-[16px] bg-[#3546FF] text-white p-3.5 space-y-2.5 shadow-[0_8px_20px_-10px_rgba(53,70,255,0.5)]">
+                <div className="flex items-center justify-between text-[11px] text-white/85">
+                  <span className="font-semibold">KartPOS · Today&apos;s Sales</span>
+                  <span className="tabular-nums">
+                    {todayWidgetStats.billsCount}{' '}
+                    {todayWidgetStats.billsCount === 1 ? 'bill' : 'bills'}
+                  </span>
+                </div>
+                <p className="text-[22px] font-bold tabular-nums leading-tight">
+                  {todayWidgetStats.totalText}
+                </p>
+                <div className="grid grid-cols-2 gap-2">
+                  <div className="rounded-[10px] bg-white/15 px-2.5 py-1.5">
+                    <span className="block text-[10px] text-white/80">Cash Sales</span>
+                    <span className="block text-[12.5px] font-bold tabular-nums">
+                      {todayWidgetStats.cashText}
+                    </span>
+                  </div>
+                  <div className="rounded-[10px] bg-white/15 px-2.5 py-1.5">
+                    <span className="block text-[10px] text-white/80">UPI Sales</span>
+                    <span className="block text-[12.5px] font-bold tabular-nums">
+                      {todayWidgetStats.upiText}
+                    </span>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  disabled={pinningWidget !== null}
+                  onClick={() => handlePinWidget('sales')}
+                  className="w-full h-9 rounded-full bg-white text-[#3546FF] text-[12.5px] font-semibold inline-flex items-center justify-center gap-1.5 hover:bg-[#F3F4FA] transition-colors"
+                >
+                  <Plus className="w-3.5 h-3.5" strokeWidth={2.4} />
+                  {pinningWidget === 'sales' ? 'Requesting…' : "Add Today's Sales Widget"}
+                </button>
+              </div>
+
+              {/* Widget 2 Preview: Scan Product Shortcut */}
+              <div className="rounded-[16px] bg-white border border-[#DCE0EC] p-3 flex items-center justify-between gap-2.5">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="w-10 h-10 rounded-[12px] bg-[#3546FF] text-white flex items-center justify-center shrink-0">
+                    <ScanBarcode className="w-5 h-5" strokeWidth={2} />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-[13px] font-semibold text-[#20212B] truncate">
+                      Scan Product
+                    </p>
+                    <p className="text-[11px] text-[#6B6D7E] truncate">
+                      Opens live barcode scanner
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  disabled={pinningWidget !== null}
+                  onClick={() => handlePinWidget('scan')}
+                  className="h-9 px-3.5 rounded-full bg-[#3546FF] hover:bg-[#2838EB] text-white text-[12px] font-semibold inline-flex items-center gap-1 shrink-0 transition-colors"
+                >
+                  <Plus className="w-3.5 h-3.5" strokeWidth={2.4} />
+                  {pinningWidget === 'scan' ? 'Adding…' : 'Add'}
+                </button>
+              </div>
+
+              {widgetNotice && (
+                <div
+                  className={`p-2.5 rounded-[10px] text-[11.5px] leading-snug ${
+                    widgetNotice.ok
+                      ? 'bg-[#F0FDF4] text-[#15803D] border border-[#BBF7D0]'
+                      : 'bg-white text-[#5D5E6E] border border-[#DCE0EC]'
+                  }`}
+                >
+                  {widgetNotice.text}
+                </div>
+              )}
+
+              <p className="text-[11px] text-[#6B6D7E]">
+                Tip: You can also long-press your Android home screen → <strong>Widgets</strong> →{' '}
+                <strong>KartPOS</strong>.
+              </p>
             </div>
 
             {/* Downloadable KartPOS Logo PNG Card */}

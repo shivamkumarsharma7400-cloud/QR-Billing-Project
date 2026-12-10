@@ -23,6 +23,7 @@ import {
 } from '../data/demoCatalogue';
 import { calculateCartTotals, CartTotals } from '../utils/money';
 import { pushAllToGoogleSheet } from '../services/googleSheetsSync';
+import { syncTodaySalesWidget } from '../services/androidWidgets';
 
 const STORAGE_KEY = 'koshpos_on_device_state_v2';
 
@@ -228,6 +229,11 @@ export const PosProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       // Storage quota errors shouldn't crash an active checkout flow
     }
   }, [state]);
+
+  // Keep Android Home Screen "Today's Sales" widget synced live with Today, Cash, and UPI totals
+  useEffect(() => {
+    syncTodaySalesWidget(state.invoices);
+  }, [state.invoices]);
 
   // Debounce timer so editing shop fields doesn't spam Google Sheets on every keystroke
   const shopSyncTimerRef = useRef<number | null>(null);

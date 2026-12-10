@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { HelpCircle } from 'lucide-react';
 import { PosProvider, usePos } from './store/posStore';
 import { AppScreen, Invoice } from './types/pos';
+import { subscribeWidgetNavigation } from './services/androidWidgets';
 import { ScannerScreen } from './components/pos/ScannerScreen';
 import { CartScreen } from './components/pos/CartScreen';
 import { InvoiceDetailScreen } from './components/pos/InvoiceDetailScreen';
@@ -30,6 +31,13 @@ const PosAppWorkspace: React.FC = () => {
   const [activeInvoiceId, setActiveInvoiceId] = useState<string | null>(null);
   const [settingsTab, setSettingsTab] = useState<SettingsSection>('cloud');
   const [barcodeSignal, setBarcodeSignal] = useState<{ code: string; nonce: number } | null>(null);
+
+  // Route directly to Scan or Home when user taps a KartPOS Android Home Screen Widget
+  useEffect(() => {
+    return subscribeWidgetNavigation((target) => {
+      setScreen(target);
+    });
+  }, []);
 
   const activeInvoice: Invoice | null =
     (activeInvoiceId ? invoices.find((i) => i.id === activeInvoiceId) : null) ??
